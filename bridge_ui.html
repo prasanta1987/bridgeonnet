@@ -1,0 +1,2396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grand Slam Bridge — 4-Player Contract Bridge</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #071912;
+      color: #f8fafc;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .font-serif-display {
+      font-family: 'Playfair Display', serif;
+    }
+    .felt-table {
+      background: radial-gradient(circle at center, #145338 0%, #0d3b27 65%, #072417 100%);
+      box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.72), 0 12px 32px rgba(0, 0, 0, 0.65);
+      border: 4px solid #2c1a12;
+      outline: 1.5px solid #b48a3e;
+    }
+    @media (min-width: 640px) {
+      .felt-table {
+        border-width: 8px;
+        outline-width: 2px;
+      }
+    }
+    .gold-glow {
+      box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+    }
+    .speaking-ring {
+      animation: pulse-ring 1.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.8); }
+      70% { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+    }
+    .playing-card {
+      background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+      border: 1px solid #cbd5e1;
+      box-shadow: -2px 3px 8px rgba(0, 0, 0, 0.45);
+      transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s ease, filter 0.16s ease;
+    }
+    .playing-card.playable:hover {
+      transform: translateY(-12px) scale(1.04);
+      box-shadow: 0 10px 18px rgba(0, 0, 0, 0.6), 0 0 10px rgba(250, 204, 21, 0.65);
+      z-index: 40 !important;
+      cursor: pointer;
+    }
+    .playing-card.unplayable {
+      filter: brightness(0.72) contrast(0.95);
+      cursor: not-allowed;
+    }
+    .card-back {
+      background-color: #1e293b;
+      background-image: radial-gradient(#d4af37 1px, transparent 1px), radial-gradient(#d4af37 1px, #1e293b 1px);
+      background-size: 11px 11px;
+      background-position: 0 0, 5.5px 5.5px;
+      border: 1.5px solid #f8fafc;
+      box-shadow: -1px 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.4); border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Banner -->
+  <div id="toast-container" class="fixed top-2 right-2 z-50 flex flex-col gap-1.5 pointer-events-none max-w-xs"></div>
+
+  <!-- Hidden container for remote WebRTC audio elements -->
+  <div id="webrtc-audio-pool" class="hidden" aria-hidden="true"></div>
+
+  <!-- Compact Top Navigation Header -->
+  <header class="w-full bg-[#05120d]/95 border-b border-amber-500/25 px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 z-30 backdrop-blur-md">
+    <div class="flex items-center gap-1.5 min-w-0">
+      <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-amber-400 to-amber-700 flex-shrink-0 flex items-center justify-center text-slate-950 font-extrabold text-sm sm:text-base shadow">
+        ♠
+      </div>
+      <div class="truncate">
+        <h1 class="font-serif-display text-sm sm:text-lg font-bold tracking-wide text-amber-300 leading-none truncate">Grand Slam Bridge</h1>
+        <p class="text-[10px] text-emerald-300/75 hidden sm:block mt-0.5">4-Player Contract Bridge &amp; WebRTC Voice</p>
+      </div>
+    </div>
+
+    <div id="room-header-controls" class="hidden flex items-center gap-1 sm:gap-2 flex-shrink-0">
+      <div class="flex items-center gap-1 bg-emerald-950/90 border border-amber-500/30 rounded-lg px-2 py-1">
+        <span id="header-room-code" class="font-mono font-bold text-amber-300 tracking-wider text-xs">------</span>
+        <button id="btn-copy-room" class="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 transition text-[10px] font-semibold">
+          Copy
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1 bg-slate-900/90 border border-emerald-500/30 rounded-lg px-2 py-1">
+        <span id="voice-status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span id="voice-status-text" class="text-[11px] font-medium text-slate-300 hidden md:inline">Voice Off</span>
+        <button id="btn-toggle-voice" class="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] sm:text-xs font-semibold transition">
+          Voice
+        </button>
+        <button id="btn-toggle-mute" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-amber-200 text-[10px] sm:text-xs font-semibold transition">
+          Mute
+        </button>
+      </div>
+
+      <button id="btn-toggle-sidebar" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] sm:text-xs font-semibold transition">
+        Log
+      </button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: LOBBY -->
+  <main id="lobby-view" class="flex-1 flex items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-lg bg-[#0b261b]/95 border border-amber-500/35 rounded-2xl p-4 sm:p-6 shadow-2xl">
+      <div class="text-center mb-4">
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[11px] font-semibold mb-1.5">
+          <span>♠ ♥ ♦ ♣</span>
+          <span>Live Multiplayer &amp; WebRTC Voice</span>
+        </div>
+        <h2 class="font-serif-display text-2xl sm:text-3xl font-bold text-white">Enter the Bridge Club</h2>
+        <p class="text-xs text-emerald-200/75 mt-1">Create a private table for 4 friends or join with a room code.</p>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-[11px] font-semibold uppercase tracking-wider text-amber-300/90 mb-1">Your Display Name</label>
+        <input id="input-player-name" type="text" placeholder="Enter your name" maxlength="18"
+          class="w-full px-3 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/40 text-white focus:outline-none focus:border-amber-400 transition text-sm" />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="bg-emerald-950/60 border border-amber-500/25 rounded-xl p-3 flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-amber-200 mb-0.5">Host New Table</h3>
+            <p class="text-xs text-emerald-200/70 mb-3">Generate a room code and pick your partnership seat.</p>
+          </div>
+          <button id="btn-create-room" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs sm:text-sm shadow transition">
+            Create Room
+          </button>
+        </div>
+
+        <div class="bg-emerald-950/60 border border-emerald-500/25 rounded-xl p-3 flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-emerald-200 mb-1">Join Table</h3>
+            <input id="input-room-code" type="text" placeholder="BRG-409" maxlength="7"
+              class="w-full mb-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-emerald-500/40 text-amber-300 font-mono uppercase tracking-widest text-center text-xs focus:outline-none focus:border-amber-400" />
+          </div>
+          <button id="btn-join-room" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow transition">
+            Join Room
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- VIEW 2: GAME TABLE & SIDEBAR -->
+  <div id="game-view" class="hidden flex-1 flex flex-col lg:flex-row relative overflow-hidden">
+
+    <!-- Felt Table Wrapper (Tight mobile padding for maximum table area) -->
+    <div class="flex-1 flex flex-col justify-between p-1 sm:p-2.5 lg:p-4">
+
+      <!-- Compact Top HUD Strip -->
+      <div class="w-full max-w-5xl mx-auto grid grid-cols-3 gap-1 sm:gap-2.5 mb-1 z-20">
+        <div class="bg-slate-950/85 border border-amber-500/30 rounded-xl px-2 py-1 flex items-center justify-between">
+          <div>
+            <div class="text-[9px] uppercase tracking-wider text-slate-400 leading-none">Contract</div>
+            <div id="hud-contract" class="text-xs sm:text-sm font-bold text-amber-300 mt-0.5">—</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[9px] uppercase tracking-wider text-slate-400 leading-none">Declarer</div>
+            <div id="hud-declarer" class="text-[11px] sm:text-xs font-semibold text-emerald-200 mt-0.5">—</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/85 border border-amber-500/30 rounded-xl px-2 py-1 flex items-center justify-between">
+          <div>
+            <div class="text-[9px] uppercase tracking-wider text-slate-400 leading-none">Dealer</div>
+            <div id="hud-dealer" class="text-[11px] sm:text-xs font-bold text-white mt-0.5">North</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[9px] uppercase tracking-wider text-slate-400 leading-none">Vuln</div>
+            <div id="hud-vuln" class="text-[11px] sm:text-xs font-bold text-rose-400 mt-0.5">None</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/85 border border-amber-500/30 rounded-xl px-2 py-1 flex items-center justify-around">
+          <div class="text-center">
+            <div class="text-[9px] uppercase tracking-wider text-emerald-400 leading-none">NS Tricks</div>
+            <div id="hud-ns-tricks" class="text-sm sm:text-base font-extrabold text-white mt-0.5">0</div>
+          </div>
+          <div class="h-5 w-px bg-slate-700"></div>
+          <div class="text-center">
+            <div class="text-[9px] uppercase tracking-wider text-amber-400 leading-none">EW Tricks</div>
+            <div id="hud-ew-tricks" class="text-sm sm:text-base font-extrabold text-white mt-0.5">0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Felt Arena -->
+      <div class="felt-table w-full max-w-5xl mx-auto flex-1 rounded-2xl sm:rounded-[2rem] relative flex flex-col justify-between p-1.5 sm:p-3 min-h-[500px] sm:min-h-[560px]">
+
+        <!-- NORTH SEAT -->
+        <div class="flex flex-col items-center z-20">
+          <div id="seat-badge-N" class="seat-badge flex items-center gap-1.5 bg-slate-950/90 border border-slate-700 rounded-full px-2.5 py-0.5 sm:py-1 shadow transition">
+            <span class="w-2 h-2 rounded-full bg-slate-600" id="voice-ind-N"></span>
+            <span class="text-[11px] font-bold text-amber-300">N</span>
+            <span id="seat-name-N" class="text-xs font-semibold text-white">Empty</span>
+            <span id="seat-role-N" class="text-[9px] px-1 py-0.2 rounded bg-emerald-900/90 text-emerald-300 hidden"></span>
+          </div>
+          <div id="hand-container-N" class="mt-1 flex justify-center items-center min-h-[56px] sm:min-h-[68px] max-w-full overflow-x-auto px-1"></div>
+        </div>
+
+        <!-- MIDDLE ROW: WEST + CENTER + EAST -->
+        <div class="flex-1 grid grid-cols-12 items-center my-0.5 gap-0.5">
+
+          <!-- WEST SEAT -->
+          <div class="col-span-3 sm:col-span-2 flex flex-col items-center justify-center z-20">
+            <div id="seat-badge-W" class="seat-badge flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 bg-slate-950/90 border border-slate-700 rounded-xl sm:rounded-full px-2 py-1 shadow text-center transition">
+              <div class="flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-slate-600" id="voice-ind-W"></span>
+                <span class="text-[11px] font-bold text-amber-300">W</span>
+              </div>
+              <span id="seat-name-W" class="text-[11px] sm:text-xs font-semibold text-white truncate max-w-[68px] sm:max-w-[90px]">Empty</span>
+              <span id="seat-role-W" class="text-[9px] px-1 rounded bg-emerald-900/80 text-emerald-300 hidden"></span>
+            </div>
+            <div id="hand-container-W" class="mt-1.5 flex flex-col items-center justify-center min-h-[120px] sm:min-h-[150px] overflow-visible"></div>
+          </div>
+
+          <!-- CENTER STAGE -->
+          <div class="col-span-6 sm:col-span-8 flex flex-col items-center justify-center relative min-h-[215px] sm:min-h-[260px]">
+
+            <!-- STAGE A: SEAT SELECTION -->
+            <div id="stage-waiting" class="hidden w-full max-w-md bg-slate-950/92 border border-amber-500/40 rounded-2xl p-3 sm:p-4 text-center shadow-2xl backdrop-blur-md">
+              <div class="flex items-center justify-between gap-2 mb-0.5">
+                <h3 class="font-serif-display text-lg sm:text-xl font-bold text-amber-300">Table Seats</h3>
+                <span id="swap-helper-pill" class="px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold">
+                  Tap or drag 2 seats to swap
+                </span>
+              </div>
+              <p class="text-[11px] text-slate-300 mb-2.5 text-left">Partnerships: <span class="text-emerald-300 font-semibold">N &amp; S</span> vs <span class="text-amber-300 font-semibold">E &amp; W</span></p>
+
+              <div class="grid grid-cols-2 gap-1.5 mb-3">
+                <button data-seat="N" draggable="true" class="btn-take-seat p-2 rounded-xl bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-left transition relative">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold text-emerald-400">NORTH (Partner)</span>
+                    <span class="seat-swap-tag hidden text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-extrabold">SWAP</span>
+                  </div>
+                  <div id="lobby-seat-N" class="text-xs sm:text-sm font-semibold text-white truncate">Available</div>
+                </button>
+                <button data-seat="S" draggable="true" class="btn-take-seat p-2 rounded-xl bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-left transition relative">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold text-emerald-400">SOUTH (You)</span>
+                    <span class="seat-swap-tag hidden text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-extrabold">SWAP</span>
+                  </div>
+                  <div id="lobby-seat-S" class="text-xs sm:text-sm font-semibold text-white truncate">Available</div>
+                </button>
+                <button data-seat="E" draggable="true" class="btn-take-seat p-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-left transition relative">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold text-amber-400">EAST (Team 2)</span>
+                    <span class="seat-swap-tag hidden text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-extrabold">SWAP</span>
+                  </div>
+                  <div id="lobby-seat-E" class="text-xs sm:text-sm font-semibold text-white truncate">Available</div>
+                </button>
+                <button data-seat="W" draggable="true" class="btn-take-seat p-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-left transition relative">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold text-amber-400">WEST (Team 2)</span>
+                    <span class="seat-swap-tag hidden text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-extrabold">SWAP</span>
+                  </div>
+                  <div id="lobby-seat-W" class="text-xs sm:text-sm font-semibold text-white truncate">Available</div>
+                </button>
+              </div>
+
+              <div class="flex flex-col sm:flex-row gap-1.5">
+                <button id="btn-fill-bots" class="flex-1 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-amber-200 transition">
+                  Fill with Bots
+                </button>
+                <button id="btn-start-game" class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs sm:text-sm shadow transition">
+                  Deal Cards
+                </button>
+              </div>
+            </div>
+
+            <!-- STAGE B: BIDDING BOX -->
+            <div id="stage-bidding" class="hidden w-full max-w-md bg-slate-950/95 border border-amber-500/40 rounded-2xl p-2.5 sm:p-3.5 shadow-2xl backdrop-blur-md">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Bidding Box</span>
+                <span id="bidding-turn-label" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-900 text-emerald-200">Turn: —</span>
+              </div>
+
+              <div class="grid grid-cols-4 gap-1 bg-slate-900/90 rounded-lg p-1.5 mb-2 text-center text-[11px] border border-slate-800">
+                <div><span class="text-slate-400 mr-1">N:</span><span id="last-bid-N" class="font-bold text-white">—</span></div>
+                <div><span class="text-slate-400 mr-1">E:</span><span id="last-bid-E" class="font-bold text-white">—</span></div>
+                <div><span class="text-slate-400 mr-1">S:</span><span id="last-bid-S" class="font-bold text-white">—</span></div>
+                <div><span class="text-slate-400 mr-1">W:</span><span id="last-bid-W" class="font-bold text-white">—</span></div>
+              </div>
+
+              <div id="bidding-grid" class="grid grid-cols-5 gap-1 mb-2"></div>
+
+              <div class="grid grid-cols-3 gap-1.5">
+                <button id="btn-bid-pass" class="py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-35 text-white font-bold text-xs transition">PASS</button>
+                <button id="btn-bid-double" class="py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 disabled:opacity-35 text-white font-bold text-xs transition">DOUBLE (X)</button>
+                <button id="btn-bid-redouble" class="py-1.5 rounded-lg bg-blue-700 hover:bg-blue-600 disabled:opacity-35 text-white font-bold text-xs transition">REDBL (XX)</button>
+              </div>
+            </div>
+
+            <!-- STAGE C: ACTIVE TRICK ARENA -->
+            <div id="stage-playing" class="hidden w-full h-full flex flex-col items-center justify-center relative">
+              <div id="turn-banner" class="mb-2 px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/40 text-[11px] font-semibold text-amber-200 shadow">
+                Waiting...
+              </div>
+
+              <div class="relative w-40 h-40 sm:w-52 sm:h-52 flex items-center justify-center">
+                <div id="trick-slot-N" class="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-[4.4rem] sm:w-16 sm:h-24 rounded-lg border border-dashed border-emerald-400/30 flex items-center justify-center"></div>
+                <div id="trick-slot-S" class="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[4.4rem] sm:w-16 sm:h-24 rounded-lg border border-dashed border-emerald-400/30 flex items-center justify-center"></div>
+                <div id="trick-slot-W" class="absolute left-0 top-1/2 -translate-y-1/2 w-12 h-[4.4rem] sm:w-16 sm:h-24 rounded-lg border border-dashed border-emerald-400/30 flex items-center justify-center"></div>
+                <div id="trick-slot-E" class="absolute right-0 top-1/2 -translate-y-1/2 w-12 h-[4.4rem] sm:w-16 sm:h-24 rounded-lg border border-dashed border-emerald-400/30 flex items-center justify-center"></div>
+              </div>
+            </div>
+
+            <!-- STAGE D: HAND SUMMARY MODAL -->
+            <div id="stage-summary" class="hidden w-full max-w-md bg-slate-950/95 border-2 border-amber-400/60 rounded-2xl p-4 text-center shadow-2xl z-30">
+              <div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold mb-0.5">Hand Complete</div>
+              <h3 id="summary-headline" class="font-serif-display text-xl sm:text-2xl font-bold text-white mb-1">—</h3>
+              <p id="summary-details" class="text-xs sm:text-sm text-slate-300 mb-3">—</p>
+
+              <div class="grid grid-cols-2 gap-2 bg-slate-900 rounded-xl p-2.5 mb-3.5 border border-slate-800">
+                <div>
+                  <div class="text-[11px] text-emerald-400 font-semibold">North - South</div>
+                  <div id="summary-ns-total" class="text-lg font-extrabold text-white">0</div>
+                </div>
+                <div>
+                  <div class="text-[11px] text-amber-400 font-semibold">East - West</div>
+                  <div id="summary-ew-total" class="text-lg font-extrabold text-white">0</div>
+                </div>
+              </div>
+
+              <div class="flex gap-2">
+                <button id="btn-summary-swap" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-200 font-bold text-xs transition">
+                  ⇄ Change Seats
+                </button>
+                <button id="btn-next-hand" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs sm:text-sm shadow transition">
+                  Deal Next Hand
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- EAST SEAT -->
+          <div class="col-span-3 sm:col-span-2 flex flex-col items-center justify-center z-20">
+            <div id="seat-badge-E" class="seat-badge flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 bg-slate-950/90 border border-slate-700 rounded-xl sm:rounded-full px-2 py-1 shadow text-center transition">
+              <div class="flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-slate-600" id="voice-ind-E"></span>
+                <span class="text-[11px] font-bold text-amber-300">E</span>
+              </div>
+              <span id="seat-name-E" class="text-[11px] sm:text-xs font-semibold text-white truncate max-w-[68px] sm:max-w-[90px]">Empty</span>
+              <span id="seat-role-E" class="text-[9px] px-1 rounded bg-emerald-900/80 text-emerald-300 hidden"></span>
+            </div>
+            <div id="hand-container-E" class="mt-1.5 flex flex-col items-center justify-center min-h-[120px] sm:min-h-[150px] overflow-visible"></div>
+          </div>
+
+        </div>
+
+        <!-- SOUTH SEAT -->
+        <div class="flex flex-col items-center z-20 w-full pb-0.5">
+          <div id="hand-container-S" class="mb-1.5 flex justify-center items-end min-h-[88px] sm:min-h-[104px] w-full overflow-x-auto px-1 pt-3"></div>
+          <div id="seat-badge-S" class="seat-badge flex items-center gap-1.5 bg-slate-950/95 border border-slate-700 rounded-full px-3 py-0.5 sm:py-1 shadow transition">
+            <span class="w-2 h-2 rounded-full bg-slate-600" id="voice-ind-S"></span>
+            <span class="text-[11px] font-bold text-amber-300">S</span>
+            <span id="seat-name-S" class="text-xs font-semibold text-white">Empty</span>
+            <span id="seat-role-S" class="text-[9px] px-1 py-0.2 rounded bg-emerald-900/90 text-emerald-300 hidden"></span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Collapsible Sidebar (Tighter padding on mobile) -->
+    <aside id="game-sidebar" class="w-full lg:w-72 bg-[#061610] border-t lg:border-t-0 lg:border-l border-amber-500/25 flex flex-col max-h-[260px] lg:max-h-none z-20">
+      <div class="p-2.5 border-b border-slate-800">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5">Match Scoreboard</h3>
+        <div class="grid grid-cols-2 gap-1.5 text-center">
+          <div class="bg-emerald-950/70 border border-emerald-500/30 rounded-lg p-1.5">
+            <div class="text-[10px] text-emerald-300 font-semibold">North – South</div>
+            <div id="side-score-ns" class="text-base sm:text-lg font-extrabold text-white">0</div>
+          </div>
+          <div class="bg-amber-950/40 border border-amber-500/30 rounded-lg p-1.5">
+            <div class="text-[10px] text-amber-300 font-semibold">East – West</div>
+            <div id="side-score-ew" class="text-base sm:text-lg font-extrabold text-white">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2.5 border-b border-slate-800">
+        <div class="flex items-center justify-between mb-1.5">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Voice Channels</h3>
+          <span id="voice-peer-count" class="text-[10px] text-slate-400">0 in voice</span>
+        </div>
+        <div id="voice-roster-list" class="space-y-1 text-xs"></div>
+      </div>
+
+      <div class="flex-1 p-2.5 overflow-y-auto">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Table Log</h3>
+        <div id="history-log-list" class="space-y-1 text-[11px] text-slate-300 font-mono"></div>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- UI State & Integration Hooks (window.BridgeUI) -->
+  <script>
+    (function () {
+      const SEATS = ['N', 'E', 'S', 'W'];
+      const SEAT_NAMES = { N: 'North', E: 'East', S: 'South', W: 'West' };
+      const BID_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
+      const SUIT_SYMBOLS = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'NT' };
+      const SUIT_COLORS = {
+        C: 'text-slate-900',
+        D: 'text-rose-600',
+        H: 'text-rose-600',
+        S: 'text-slate-900',
+        NT: 'text-amber-600'
+      };
+
+      let uiState = {
+        view: 'LOBBY', // 'LOBBY' | 'GAME'
+        roomCode: '',
+        phase: 'WAITING',
+        mySeat: 'S',
+        isSpectator: false,
+        dealer: 'N',
+        vulnerability: 'None',
+        turn: 'N',
+        dummyRevealed: false,
+        seats: {
+          N: null,
+          E: null,
+          S: null,
+          W: null
+        },
+        contract: null,
+        hands: { N: [], E: [], S: [], W: [] },
+        currentTrick: [],
+        tricksWon: { NS: 0, EW: 0 },
+        scores: { NS: 0, EW: 0 },
+        lastBidIndex: -1,
+        lastBidsBySeat: { N: '—', E: '—', S: '—', W: '—' },
+        canDouble: false,
+        canRedouble: false,
+        turnBannerText: '',
+        lastHandSummary: null,
+        selectedSeatForSwap: null,
+        logs: []
+      };
+
+      const callbacks = {
+        onBid: () => {},
+        onPlayCard: () => {},
+        onSelectSeat: () => {},
+        onSwapSeats: () => {},
+        onStartTable: () => {},
+        onFillBots: () => {},
+        onNextHand: () => {},
+        onSummarySwap: () => {},
+        onToggleVoice: () => {},
+        onToggleMute: () => {}
+      };
+
+      function handleSeatSwapInteraction(targetSeat) {
+        if (!uiState.selectedSeatForSwap) {
+          uiState.selectedSeatForSwap = targetSeat;
+          render();
+          return;
+        }
+        if (uiState.selectedSeatForSwap === targetSeat) {
+          uiState.selectedSeatForSwap = null;
+          render();
+          return;
+        }
+        const firstSeat = uiState.selectedSeatForSwap;
+        uiState.selectedSeatForSwap = null;
+        callbacks.onSwapSeats(firstSeat, targetSeat);
+        render();
+      }
+
+      function showToast(msg) {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'pointer-events-auto px-3 py-1.5 rounded-lg bg-slate-900 border border-amber-400/50 text-amber-100 shadow-xl text-[11px] font-medium transition-opacity duration-300';
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 280);
+        }, 2600);
+      }
+
+      function formatContractBadge(contract) {
+        if (!contract) return 'Bidding...';
+        const dbl = contract.redoubled ? 'XX' : (contract.doubled ? 'X' : '');
+        return `${contract.level}${SUIT_SYMBOLS[contract.denom]}${dbl}`;
+      }
+
+      function createCardNode(card, { faceUp = true, playable = false, small = false, sideStack = false, onClick = null } = {}) {
+        const el = document.createElement('div');
+        const sizeCls = sideStack
+          ? (faceUp ? 'w-11 h-12 sm:w-13 sm:h-14 text-[10px] rounded-md' : 'w-11 h-7 sm:w-14 sm:h-9 rounded-md')
+          : small
+            ? 'w-9 h-[3.25rem] sm:w-12 sm:h-16 text-[11px] rounded-md'
+            : 'w-12 h-[4.4rem] sm:w-16 sm:h-24 text-xs sm:text-base rounded-lg sm:rounded-xl';
+
+        if (!faceUp) {
+          el.className = `card-back ${sizeCls} flex-shrink-0`;
+          return el;
+        }
+
+        const colorCls = SUIT_COLORS[card.suit];
+        el.className = `playing-card ${sizeCls} flex-shrink-0 flex flex-col justify-between p-1 sm:p-1.5 ${
+          playable ? 'playable ring-1 sm:ring-2 ring-amber-400/75' : (onClick ? 'unplayable' : '')
+        }`;
+
+        if (sideStack) {
+          el.innerHTML = `
+            <div class="font-extrabold leading-none ${colorCls}">${card.rank}<span class="text-[10px] ml-0.5">${SUIT_SYMBOLS[card.suit]}</span></div>
+            <div class="text-center text-xs leading-none ${colorCls}">${SUIT_SYMBOLS[card.suit]}</div>
+          `;
+        } else {
+          el.innerHTML = `
+            <div class="font-extrabold leading-none ${colorCls}">${card.rank}<span class="text-[10px] sm:text-[11px] ml-0.5">${SUIT_SYMBOLS[card.suit]}</span></div>
+            <div class="text-center text-sm sm:text-xl leading-none ${colorCls}">${SUIT_SYMBOLS[card.suit]}</div>
+            <div class="font-extrabold leading-none self-end rotate-180 ${colorCls}">${card.rank}</div>
+          `;
+        }
+
+        if (playable && onClick) {
+          el.addEventListener('click', () => onClick(card));
+        }
+        return el;
+      }
+
+      function renderBiddingGrid() {
+        const grid = document.getElementById('bidding-grid');
+        grid.innerHTML = '';
+        const myTurn = uiState.phase === 'BIDDING' && uiState.turn === 'S' && !uiState.isSpectator;
+        for (let lvl = 1; lvl <= 7; lvl++) {
+          for (const denom of BID_DENOMS) {
+            const idx = (lvl - 1) * 5 + BID_DENOMS.indexOf(denom);
+            const disabled = !myTurn || idx <= uiState.lastBidIndex;
+            const btn = document.createElement('button');
+            btn.disabled = disabled;
+            btn.className = `py-1 rounded-md text-[11px] sm:text-xs font-extrabold transition ${
+              disabled
+                ? 'bg-slate-900/50 text-slate-600 cursor-not-allowed'
+                : 'bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white border border-slate-700'
+            }`;
+            const pipColor = (denom === 'H' || denom === 'D') ? 'text-rose-400' : 'text-amber-300';
+            btn.innerHTML = `${lvl}<span class="${disabled ? '' : pipColor}">${SUIT_SYMBOLS[denom]}</span>`;
+            btn.addEventListener('click', () => {
+              if (!disabled) callbacks.onBid({ type: 'BID', level: lvl, denom });
+            });
+            grid.appendChild(btn);
+          }
+        }
+
+        const btnPass = document.getElementById('btn-bid-pass');
+        const btnDbl = document.getElementById('btn-bid-double');
+        const btnRdbl = document.getElementById('btn-bid-redouble');
+        btnPass.disabled = !myTurn;
+        btnDbl.disabled = !myTurn || !uiState.canDouble;
+        btnRdbl.disabled = !myTurn || !uiState.canRedouble;
+
+        const turnOwnerName = uiState.seats[uiState.turn]?.name || SEAT_NAMES[uiState.turn] || '—';
+        document.getElementById('bidding-turn-label').textContent = myTurn
+          ? 'Your Turn to Bid'
+          : `Turn: ${turnOwnerName}`;
+
+        SEATS.forEach(s => {
+          const el = document.getElementById(`last-bid-${s}`);
+          if (el) el.textContent = uiState.lastBidsBySeat?.[s] || '—';
+        });
+      }
+
+      function render() {
+        const inLobby = uiState.view === 'LOBBY';
+        document.getElementById('lobby-view').classList.toggle('hidden', !inLobby);
+        document.getElementById('game-view').classList.toggle('hidden', inLobby);
+        document.getElementById('room-header-controls').classList.toggle('hidden', inLobby);
+        if (inLobby) return;
+
+        document.getElementById('header-room-code').textContent = uiState.roomCode || '------';
+        document.getElementById('hud-contract').textContent = formatContractBadge(uiState.contract);
+        document.getElementById('hud-declarer').textContent = uiState.contract
+          ? (uiState.seats[uiState.contract.declarer]?.name || SEAT_NAMES[uiState.contract.declarer])
+          : '—';
+        document.getElementById('hud-dealer').textContent = SEAT_NAMES[uiState.dealer] || 'North';
+        document.getElementById('hud-vuln').textContent = uiState.vulnerability || 'None';
+        document.getElementById('hud-ns-tricks').textContent = uiState.tricksWon?.NS ?? 0;
+        document.getElementById('hud-ew-tricks').textContent = uiState.tricksWon?.EW ?? 0;
+        document.getElementById('side-score-ns').textContent = uiState.scores?.NS ?? 0;
+        document.getElementById('side-score-ew').textContent = uiState.scores?.EW ?? 0;
+
+        document.getElementById('stage-waiting').classList.toggle('hidden', uiState.phase !== 'WAITING');
+        document.getElementById('stage-bidding').classList.toggle('hidden', uiState.phase !== 'BIDDING');
+        document.getElementById('stage-playing').classList.toggle('hidden', uiState.phase !== 'PLAYING' && uiState.phase !== 'DUMMY');
+        document.getElementById('stage-summary').classList.toggle('hidden', uiState.phase !== 'SUMMARY');
+
+        if (uiState.phase === 'WAITING') {
+          const helperPill = document.getElementById('swap-helper-pill');
+          if (helperPill) {
+            helperPill.textContent = uiState.selectedSeatForSwap
+              ? `Now tap seat to swap with ${SEAT_NAMES[uiState.selectedSeatForSwap]}`
+              : 'Tap or drag 2 seats to swap';
+            helperPill.className = uiState.selectedSeatForSwap
+              ? 'px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold animate-pulse'
+              : 'px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold';
+          }
+
+          SEATS.forEach(s => {
+            const el = document.getElementById(`lobby-seat-${s}`);
+            if (el) el.textContent = uiState.seats[s]?.name || 'Available';
+            const btn = document.querySelector(`.btn-take-seat[data-seat="${s}"]`);
+            if (btn) {
+              const isSelected = uiState.selectedSeatForSwap === s;
+              btn.classList.toggle('ring-2', isSelected);
+              btn.classList.toggle('ring-amber-400', isSelected);
+              btn.classList.toggle('scale-[1.02]', isSelected);
+              const tag = btn.querySelector('.seat-swap-tag');
+              if (tag) tag.classList.toggle('hidden', !isSelected);
+            }
+          });
+        }
+
+        if (uiState.phase === 'BIDDING') renderBiddingGrid();
+
+        if (uiState.phase === 'PLAYING' || uiState.phase === 'DUMMY') {
+          const banner = document.getElementById('turn-banner');
+          if (uiState.turnBannerText) {
+            banner.textContent = uiState.turnBannerText;
+          } else {
+            const activeName = uiState.seats[uiState.turn]?.name || SEAT_NAMES[uiState.turn] || '';
+            banner.textContent = `Turn: ${activeName}`;
+          }
+        }
+
+        if (uiState.phase === 'SUMMARY') {
+          document.getElementById('summary-headline').textContent = uiState.lastHandSummary?.headline || 'Hand Complete';
+          document.getElementById('summary-details').textContent = uiState.lastHandSummary?.details || '';
+          document.getElementById('summary-ns-total').textContent = uiState.scores?.NS ?? 0;
+          document.getElementById('summary-ew-total').textContent = uiState.scores?.EW ?? 0;
+        }
+
+        // Seat badges & speaking rings
+        SEATS.forEach(seat => {
+          const info = uiState.seats[seat];
+          const badge = document.getElementById(`seat-badge-${seat}`);
+          const ind = document.getElementById(`voice-ind-${seat}`);
+          const role = document.getElementById(`seat-role-${seat}`);
+
+          document.getElementById(`seat-name-${seat}`).textContent = info ? info.name : 'Empty';
+          const isTurn = uiState.turn === seat && uiState.phase !== 'WAITING' && uiState.phase !== 'SUMMARY';
+          badge.classList.toggle('turn-active', isTurn);
+          badge.classList.toggle('border-amber-400', isTurn);
+          badge.classList.toggle('gold-glow', isTurn);
+          badge.classList.toggle('speaking-ring', Boolean(info?.speaking));
+
+          ind.className = 'w-2 h-2 rounded-full ' + (
+            info?.voice === 'live' ? 'bg-emerald-400' : info?.voice === 'muted' ? 'bg-rose-500' : 'bg-slate-600'
+          );
+
+          if (uiState.contract?.declarer === seat) {
+            role.textContent = 'DECL';
+            role.classList.remove('hidden');
+          } else if (uiState.contract?.dummy === seat) {
+            role.textContent = 'DUMMY';
+            role.classList.remove('hidden');
+          } else {
+            role.classList.add('hidden');
+          }
+        });
+
+        // Trick slots
+        SEATS.forEach(seat => {
+          const slot = document.getElementById(`trick-slot-${seat}`);
+          slot.innerHTML = '';
+          const entry = (uiState.currentTrick || []).find(t => t.seat === seat);
+          if (entry) {
+            slot.appendChild(createCardNode(entry.card, { faceUp: true, small: true }));
+          }
+        });
+
+        // Render hands (Dynamic overlap so 13 cards fit mobile screens comfortably)
+        const leadSuit = uiState.currentTrick?.[0]?.card?.suit || null;
+        const trickInProgress = (uiState.currentTrick?.length || 0) < 4;
+        const isPlayPhase = uiState.phase === 'PLAYING' || uiState.phase === 'DUMMY';
+        const isLocalDeclarer = !uiState.isSpectator && uiState.contract?.declarer === 'S';
+        const isLocalDummy = !uiState.isSpectator && uiState.contract?.dummy === 'S';
+
+        SEATS.forEach(seat => {
+          const container = document.getElementById(`hand-container-${seat}`);
+          container.innerHTML = '';
+          if (uiState.phase === 'WAITING') return;
+
+          const cards = uiState.hands?.[seat] || [];
+          const isSouth = seat === 'S';
+          const isDummySeat = Boolean(uiState.contract && uiState.contract.dummy === seat);
+          const faceUp = (isSouth && !uiState.isSpectator) || (isDummySeat && Boolean(uiState.dummyRevealed)) || uiState.phase === 'SUMMARY';
+
+          // Local user controls their own hand (when not Dummy) OR Dummy's hand (when local user is Declarer)
+          const localControlsSeat = !uiState.isSpectator && (
+            (isSouth && !isLocalDummy) ||
+            (isDummySeat && isLocalDeclarer)
+          );
+          const canPlay = isPlayPhase && trickInProgress && uiState.turn === seat && localControlsSeat;
+          const hasLead = leadSuit ? cards.some(c => c.suit === leadSuit) : false;
+
+          const isMobile = window.innerWidth < 640;
+          const horizOverlap = isSouth ? (isMobile ? '-24px' : '-22px') : (isMobile ? '-21px' : '-24px');
+          const isSideSeat = seat === 'E' || seat === 'W';
+
+          cards.forEach((card, idx) => {
+            const ok = canPlay && (!leadSuit || !hasLead || card.suit === leadSuit);
+            const node = createCardNode(card, {
+              faceUp,
+              playable: ok,
+              small: !isSouth && !isSideSeat,
+              sideStack: isSideSeat,
+              onClick: canPlay ? (c) => callbacks.onPlayCard(seat, c) : null
+            });
+            if (seat === 'N' || seat === 'S') {
+              if (idx > 0) node.style.marginLeft = horizOverlap;
+            } else {
+              if (idx > 0) node.style.marginTop = faceUp ? (isMobile ? '-26px' : '-30px') : (isMobile ? '-19px' : '-25px');
+            }
+            node.style.zIndex = idx + 1;
+            container.appendChild(node);
+          });
+
+          if (isSideSeat && cards.length > 0) {
+            const countBadge = document.createElement('span');
+            countBadge.className = 'mt-1 px-1.5 py-0.2 rounded-full bg-slate-950/90 border border-amber-500/35 text-[9px] font-bold text-amber-200 shadow';
+            countBadge.textContent = `${cards.length} cards`;
+            container.appendChild(countBadge);
+          }
+        });
+
+        // Voice Roster
+        const roster = document.getElementById('voice-roster-list');
+        roster.innerHTML = '';
+        let voiceCount = 0;
+        SEATS.forEach(s => {
+          const info = uiState.seats[s];
+          if (!info) return;
+          if (info.voice === 'live' || info.voice === 'muted') voiceCount++;
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between bg-slate-900/90 px-2 py-1 rounded-md border border-slate-800';
+          const statusLabel = info.isBot
+            ? 'Bot'
+            : info.voice === 'live'
+              ? 'Connected'
+              : info.voice === 'muted'
+                ? 'Muted'
+                : 'Off';
+          const statusColor = info.voice === 'live'
+            ? 'text-emerald-400'
+            : info.voice === 'muted'
+              ? 'text-rose-400'
+              : 'text-slate-500';
+          const dotColor = info.voice === 'live'
+            ? 'bg-emerald-400'
+            : info.voice === 'muted'
+              ? 'bg-rose-500'
+              : 'bg-slate-600';
+          row.innerHTML = `
+            <div class="flex items-center gap-1.5 truncate">
+              <span class="w-2 h-2 rounded-full ${dotColor}"></span>
+              <span class="text-slate-200 font-medium truncate">${escapeHtml(info.name)}</span>
+            </div>
+            <span class="text-[10px] font-semibold ${statusColor}">${statusLabel}</span>
+          `;
+          roster.appendChild(row);
+        });
+        document.getElementById('voice-peer-count').textContent = `${voiceCount} in voice`;
+
+        // Table Log
+        const logList = document.getElementById('history-log-list');
+        logList.innerHTML = '';
+        (uiState.logs || []).slice(-40).forEach(line => {
+          const div = document.createElement('div');
+          div.className = 'py-0.5 border-b border-slate-800/70';
+          div.textContent = line;
+          logList.appendChild(div);
+        });
+        logList.parentElement.scrollTop = logList.parentElement.scrollHeight;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      document.getElementById('btn-copy-room').addEventListener('click', async () => {
+        if (!uiState.roomCode) return;
+        const shareUrl = `${window.location.origin}${window.location.pathname}?room=${uiState.roomCode}`;
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+          } else {
+            throw new Error('Clipboard API unavailable');
+          }
+        } catch {
+          const tmp = document.createElement('textarea');
+          tmp.value = shareUrl;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand('copy');
+          tmp.remove();
+        }
+        showToast(`Copied invite link: ?room=${uiState.roomCode}`);
+      });
+
+      document.getElementById('btn-start-game').addEventListener('click', () => callbacks.onStartTable());
+      document.getElementById('btn-fill-bots').addEventListener('click', () => callbacks.onFillBots());
+      document.getElementById('btn-next-hand').addEventListener('click', () => callbacks.onNextHand());
+      document.getElementById('btn-summary-swap').addEventListener('click', () => callbacks.onSummarySwap());
+      document.getElementById('btn-bid-pass').addEventListener('click', () => callbacks.onBid({ type: 'PASS' }));
+      document.getElementById('btn-bid-double').addEventListener('click', () => callbacks.onBid({ type: 'DOUBLE' }));
+      document.getElementById('btn-bid-redouble').addEventListener('click', () => callbacks.onBid({ type: 'REDOUBLE' }));
+
+      document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+        document.getElementById('game-sidebar').classList.toggle('hidden');
+      });
+      document.getElementById('btn-toggle-voice').addEventListener('click', () => callbacks.onToggleVoice());
+      document.getElementById('btn-toggle-mute').addEventListener('click', () => callbacks.onToggleMute());
+
+      // Click-two-seats OR Drag-and-Drop between any two seats
+      let draggedSeat = null;
+      document.querySelectorAll('.btn-take-seat').forEach(btn => {
+        const seat = btn.dataset.seat;
+        btn.addEventListener('click', () => handleSeatSwapInteraction(seat));
+
+        btn.addEventListener('dragstart', (e) => {
+          draggedSeat = seat;
+          uiState.selectedSeatForSwap = seat;
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        btn.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          btn.classList.add('ring-2', 'ring-emerald-400');
+        });
+        btn.addEventListener('dragleave', () => {
+          if (uiState.selectedSeatForSwap !== seat) {
+            btn.classList.remove('ring-2', 'ring-emerald-400');
+          }
+        });
+        btn.addEventListener('drop', (e) => {
+          e.preventDefault();
+          btn.classList.remove('ring-2', 'ring-emerald-400');
+          if (draggedSeat && draggedSeat !== seat) {
+            uiState.selectedSeatForSwap = null;
+            callbacks.onSwapSeats(draggedSeat, seat);
+            render();
+          }
+          draggedSeat = null;
+        });
+        btn.addEventListener('dragend', () => {
+          draggedSeat = null;
+        });
+      });
+
+      window.addEventListener('resize', render);
+
+      // Clean Integration API for Firebase Realtime Database & WebRTC
+      window.BridgeUI = {
+        getRoomParam: () => new URLSearchParams(window.location.search).get('room'),
+        showToast,
+        setView: (view) => { uiState.view = view; render(); },
+        setPhase: (phase) => { uiState.phase = phase; render(); },
+        renderState: (newState) => { uiState = { ...uiState, ...newState }; render(); },
+        setSpeaking: (seat, isSpeaking) => {
+          if (uiState.seats[seat] && Boolean(uiState.seats[seat].speaking) !== Boolean(isSpeaking)) {
+            uiState.seats[seat].speaking = Boolean(isSpeaking);
+            const badge = document.getElementById(`seat-badge-${seat}`);
+            if (badge) badge.classList.toggle('speaking-ring', Boolean(isSpeaking));
+          }
+        },
+        onBid: (fn) => { callbacks.onBid = fn; },
+        onPlayCard: (fn) => { callbacks.onPlayCard = fn; },
+        onSelectSeat: (fn) => { callbacks.onSelectSeat = fn; },
+        onSwapSeats: (fn) => { callbacks.onSwapSeats = fn; },
+        onStartTable: (fn) => { callbacks.onStartTable = fn; },
+        onFillBots: (fn) => { callbacks.onFillBots = fn; },
+        onNextHand: (fn) => { callbacks.onNextHand = fn; },
+        onSummarySwap: (fn) => { callbacks.onSummarySwap = fn; },
+        onToggleVoice: (fn) => { callbacks.onToggleVoice = fn; },
+        onToggleMute: (fn) => { callbacks.onToggleMute = fn; }
+      };
+
+      const incomingRoom = window.BridgeUI.getRoomParam();
+      if (incomingRoom) {
+        const normalized = incomingRoom.trim().toUpperCase();
+        uiState.roomCode = normalized;
+        document.getElementById('header-room-code').textContent = normalized;
+        document.getElementById('input-room-code').value = normalized;
+      }
+
+      render();
+    })();
+  </script>
+
+  <!-- Firebase RTDB, Auth, Complete Contract Bridge Engine & WebRTC Mesh Voice -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+    import {
+      getDatabase,
+      ref,
+      get,
+      set,
+      push,
+      update,
+      remove,
+      runTransaction,
+      onValue,
+      onChildAdded,
+      onDisconnect,
+      serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDYqUEKC3-iag5LXSC3cl17nwHkjNZe2gM",
+      authDomain: "bridgeonnet.firebaseapp.com",
+      databaseURL: "https://bridgeonnet-default-rtdb.firebaseio.com",
+      projectId: "bridgeonnet",
+      storageBucket: "bridgeonnet.firebasestorage.app",
+      messagingSenderId: "276697742031",
+      appId: "1:276697742031:web:f09151273031e506d955ba"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    // =========================================================================
+    // Constants & Helpers
+    // =========================================================================
+    const SEATS = ['N', 'E', 'S', 'W'];
+    const SUITS_SORT = ['S', 'H', 'D', 'C'];
+    const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+    const BID_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
+    const SUIT_SYMBOLS = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'NT' };
+    const VULNS = ['None', 'NS', 'EW', 'Both'];
+    const BOT_NAMES = { N: 'Aria (Bot)', E: 'Vikram (Bot)', S: 'Mira (Bot)', W: 'Dev (Bot)' };
+    const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
+
+    // Clean ICE config — add TURN credentials here for strict symmetric mobile carrier NATs
+    const ICE_SERVERS = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+      // { urls: 'turn:turn.example.com:3478', username: 'USER', credential: 'PASS' }
+    ];
+
+    let myUid = null;
+    let currentRoomId = null;
+    let currentRoomData = null;
+    let roomUnsub = null;
+    let presenceRef = null;
+    let botTimer = null;
+    let botActionKey = null;
+    let trickClearTimer = null;
+    let trickClearKey = null;
+    let passOutTimer = null;
+    let passOutKey = null;
+    let autoJoinAttempted = false;
+
+    const BridgeUI = window.BridgeUI;
+
+    function normArr(val) {
+      if (!val) return [];
+      if (Array.isArray(val)) return val.filter(v => v !== undefined && v !== null);
+      return Object.keys(val)
+        .sort((a, b) => Number(a) - Number(b))
+        .map(k => val[k])
+        .filter(v => v !== undefined && v !== null);
+    }
+
+    function nextSeat(seat) {
+      return SEATS[(SEATS.indexOf(seat) + 1) % 4];
+    }
+
+    function partnerOf(seat) {
+      return SEATS[(SEATS.indexOf(seat) + 2) % 4];
+    }
+
+    function partnershipOf(seat) {
+      return (seat === 'N' || seat === 'S') ? 'NS' : 'EW';
+    }
+
+    function rankValue(rank) {
+      return RANKS.indexOf(rank);
+    }
+
+    function bidIndex(level, denom) {
+      return (level - 1) * 5 + BID_DENOMS.indexOf(denom);
+    }
+
+    function formatBidShort(bid) {
+      if (!bid) return '—';
+      if (bid.type === 'PASS') return 'Pass';
+      if (bid.type === 'DOUBLE') return 'X';
+      if (bid.type === 'REDOUBLE') return 'XX';
+      return `${bid.level}${SUIT_SYMBOLS[bid.denom]}`;
+    }
+
+    function normalizeRoomCode(raw) {
+      const cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
+      if (/^[A-Z0-9]{6}$/.test(cleaned)) {
+        return `${cleaned.slice(0, 3)}-${cleaned.slice(3)}`;
+      }
+      return cleaned;
+    }
+
+    function generateRoomCode() {
+      const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      let prefix = '';
+      for (let i = 0; i < 3; i++) {
+        prefix += letters[Math.floor(Math.random() * letters.length)];
+      }
+      const num = String(Math.floor(100 + Math.random() * 900));
+      return `${prefix}-${num}`;
+    }
+
+    // Perspective rotation: canonical <-> visual (local player's seat always renders at 'S')
+    function getShift(myCanonicalSeat) {
+      if (!myCanonicalSeat || !SEATS.includes(myCanonicalSeat)) return 0;
+      return (2 - SEATS.indexOf(myCanonicalSeat) + 4) % 4;
+    }
+
+    function canonicalToVisual(cSeat, myCanonicalSeat) {
+      if (!cSeat || !SEATS.includes(cSeat)) return cSeat;
+      return SEATS[(SEATS.indexOf(cSeat) + getShift(myCanonicalSeat)) % 4];
+    }
+
+    function visualToCanonical(vSeat, myCanonicalSeat) {
+      if (!vSeat || !SEATS.includes(vSeat)) return vSeat;
+      return SEATS[(SEATS.indexOf(vSeat) - getShift(myCanonicalSeat) + 4) % 4];
+    }
+
+    function findMySeat(seats) {
+      if (!seats || !myUid) return null;
+      return SEATS.find(s => seats[s]?.uid === myUid) || null;
+    }
+
+    function appendLog(logs, entry) {
+      const arr = normArr(logs);
+      arr.push(entry);
+      return arr.slice(-50);
+    }
+
+    // =========================================================================
+    // Deck, Dealing, Bidding & Scoring Engine
+    // =========================================================================
+    function createSortedHands() {
+      const deck = [];
+      for (const suit of SUITS_SORT) {
+        for (const rank of RANKS) {
+          deck.push({ suit, rank });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      const hands = { N: [], E: [], S: [], W: [] };
+      for (let i = 0; i < 52; i++) {
+        hands[SEATS[i % 4]].push(deck[i]);
+      }
+      for (const seat of SEATS) {
+        hands[seat].sort((a, b) => {
+          const suitDiff = SUITS_SORT.indexOf(a.suit) - SUITS_SORT.indexOf(b.suit);
+          if (suitDiff !== 0) return suitDiff;
+          return rankValue(b.rank) - rankValue(a.rank);
+        });
+      }
+      return hands;
+    }
+
+    function analyzeBidding(bids) {
+      const arr = normArr(bids);
+      let highestBid = null;
+      let highestIdx = -1;
+      let doubleLevel = 0; // 0 = none, 1 = X, 2 = XX
+      let consecutivePasses = 0;
+      const lastBySeat = { N: '—', E: '—', S: '—', W: '—' };
+
+      for (const b of arr) {
+        lastBySeat[b.seat] = formatBidShort(b);
+        if (b.type === 'BID') {
+          highestBid = b;
+          highestIdx = bidIndex(b.level, b.denom);
+          doubleLevel = 0;
+          consecutivePasses = 0;
+        } else if (b.type === 'DOUBLE') {
+          doubleLevel = 1;
+          consecutivePasses = 0;
+        } else if (b.type === 'REDOUBLE') {
+          doubleLevel = 2;
+          consecutivePasses = 0;
+        } else if (b.type === 'PASS') {
+          consecutivePasses++;
+        }
+      }
+
+      const passedOut = arr.length === 4 && !highestBid && consecutivePasses === 4;
+      const auctionClosed = Boolean(highestBid && consecutivePasses >= 3);
+
+      let contract = null;
+      if (auctionClosed && highestBid) {
+        const winSide = partnershipOf(highestBid.seat);
+        const firstMatching = arr.find(
+          b => b.type === 'BID' && partnershipOf(b.seat) === winSide && b.denom === highestBid.denom
+        );
+        const declarer = firstMatching ? firstMatching.seat : highestBid.seat;
+        contract = {
+          level: highestBid.level,
+          denom: highestBid.denom,
+          declarer,
+          dummy: partnerOf(declarer),
+          doubled: doubleLevel === 1,
+          redoubled: doubleLevel === 2
+        };
+      }
+
+      return {
+        highestBid,
+        highestIdx,
+        doubleLevel,
+        consecutivePasses,
+        passedOut,
+        auctionClosed,
+        contract,
+        lastBySeat
+      };
+    }
+
+    function isBidLegal(bid, seat, auctionState) {
+      if (!bid || !seat) return false;
+      if (bid.type === 'PASS') return true;
+      if (bid.type === 'BID') {
+        if (!bid.level || bid.level < 1 || bid.level > 7 || !BID_DENOMS.includes(bid.denom)) return false;
+        return bidIndex(bid.level, bid.denom) > auctionState.highestIdx;
+      }
+      if (bid.type === 'DOUBLE') {
+        return Boolean(
+          auctionState.highestBid &&
+          auctionState.doubleLevel === 0 &&
+          partnershipOf(auctionState.highestBid.seat) !== partnershipOf(seat)
+        );
+      }
+      if (bid.type === 'REDOUBLE') {
+        return Boolean(
+          auctionState.highestBid &&
+          auctionState.doubleLevel === 1 &&
+          partnershipOf(auctionState.highestBid.seat) === partnershipOf(seat)
+        );
+      }
+      return false;
+    }
+
+    function determineTrickWinner(trick, denom) {
+      const trump = denom === 'NT' ? null : denom;
+      const leadSuit = trick[0].card.suit;
+      let best = trick[0];
+      for (let i = 1; i < trick.length; i++) {
+        const cur = trick[i];
+        const curIsTrump = trump && cur.card.suit === trump;
+        const bestIsTrump = trump && best.card.suit === trump;
+        if (curIsTrump && !bestIsTrump) {
+          best = cur;
+        } else if (curIsTrump && bestIsTrump) {
+          if (rankValue(cur.card.rank) > rankValue(best.card.rank)) best = cur;
+        } else if (!bestIsTrump && cur.card.suit === leadSuit) {
+          if (best.card.suit !== leadSuit || rankValue(cur.card.rank) > rankValue(best.card.rank)) {
+            best = cur;
+          }
+        }
+      }
+      return best.seat;
+    }
+
+    function calculateBridgeScore(contract, tricksWon, vulnerability, seats) {
+      const declSide = partnershipOf(contract.declarer);
+      const defSide = declSide === 'NS' ? 'EW' : 'NS';
+      const isVul = vulnerability === 'Both' || vulnerability === declSide;
+      const taken = tricksWon[declSide] || 0;
+      const target = 6 + contract.level;
+      const diff = taken - target;
+      const mult = contract.redoubled ? 4 : (contract.doubled ? 2 : 1);
+      const contractStr = `${contract.level}${SUIT_SYMBOLS[contract.denom]}${contract.redoubled ? 'XX' : (contract.doubled ? 'X' : '')}`;
+      const declarerName = seats?.[contract.declarer]?.name || contract.declarer;
+
+      if (diff >= 0) {
+        let baseTrickPts = 0;
+        if (contract.denom === 'C' || contract.denom === 'D') {
+          baseTrickPts = contract.level * 20;
+        } else if (contract.denom === 'H' || contract.denom === 'S') {
+          baseTrickPts = contract.level * 30;
+        } else {
+          baseTrickPts = 40 + (contract.level - 1) * 30;
+        }
+        const trickPts = baseTrickPts * mult;
+        const gameOrPartBonus = trickPts >= 100 ? (isVul ? 500 : 300) : 50;
+        let slamBonus = 0;
+        if (contract.level === 6) slamBonus = isVul ? 750 : 500;
+        if (contract.level === 7) slamBonus = isVul ? 1500 : 1000;
+        const insultBonus = contract.redoubled ? 100 : (contract.doubled ? 50 : 0);
+
+        let overtrickPts = 0;
+        if (diff > 0) {
+          if (contract.redoubled) {
+            overtrickPts = diff * (isVul ? 400 : 200);
+          } else if (contract.doubled) {
+            overtrickPts = diff * (isVul ? 200 : 100);
+          } else {
+            overtrickPts = diff * (contract.denom === 'C' || contract.denom === 'D' ? 20 : 30);
+          }
+        }
+
+        const total = trickPts + gameOrPartBonus + slamBonus + insultBonus + overtrickPts;
+        const suffix = diff === 0 ? 'Made' : `+${diff}`;
+        const teamLabel = declSide === 'NS' ? 'North-South' : 'East-West';
+        return {
+          awardSide: declSide,
+          points: total,
+          headline: `${declarerName} Made ${contractStr} ${diff > 0 ? `+${diff}` : ''}!`.trim(),
+          details: `${declarerName} took ${taken} tricks (+${total} pts to ${teamLabel}${isVul ? ', Vul' : ''}).`,
+          logLine: `Result: ${contractStr} by ${declarerName} ${suffix} (+${total} to ${declSide}).`
+        };
+      } else {
+        const under = -diff;
+        let penalty = 0;
+        if (!contract.doubled && !contract.redoubled) {
+          penalty = under * (isVul ? 100 : 50);
+        } else {
+          if (isVul) {
+            penalty = 200 + (under - 1) * 300;
+          } else {
+            if (under === 1) penalty = 100;
+            else if (under === 2) penalty = 300;
+            else if (under === 3) penalty = 500;
+            else penalty = 500 + (under - 3) * 300;
+          }
+          if (contract.redoubled) penalty *= 2;
+        }
+        const teamLabel = defSide === 'NS' ? 'North-South' : 'East-West';
+        return {
+          awardSide: defSide,
+          points: penalty,
+          headline: `${contractStr} Down ${under}!`,
+          details: `${declarerName} took ${taken}/${target} tricks (+${penalty} pts to ${teamLabel}${isVul ? ', Vul' : ''}).`,
+          logLine: `Result: ${contractStr} by ${declarerName} down ${under} (+${penalty} to ${defSide}).`
+        };
+      }
+    }
+
+    // =========================================================================
+    // Rule-Based AI Bot (Executed Exclusively by Room Host)
+    // =========================================================================
+    function computeHCP(hand) {
+      const pts = { A: 4, K: 3, Q: 2, J: 1 };
+      return hand.reduce((sum, c) => sum + (pts[c.rank] || 0), 0);
+    }
+
+    function suitCounts(hand) {
+      const counts = { S: 0, H: 0, D: 0, C: 0 };
+      hand.forEach(c => { counts[c.suit]++; });
+      return counts;
+    }
+
+    function chooseBotBid(room, seat) {
+      const hand = normArr(room.hands?.[seat]);
+      const bids = normArr(room.bids);
+      const auction = analyzeBidding(bids);
+      const hcp = computeHCP(hand);
+      const counts = suitCounts(hand);
+      const isBalanced = Object.values(counts).every(n => n >= 2 && n <= 5) &&
+        Object.values(counts).filter(n => n === 2).length <= 1;
+
+      const tryBid = (level, denom) => {
+        const b = { type: 'BID', level, denom };
+        return isBidLegal(b, seat, auction) ? b : null;
+      };
+
+      const partner = partnerOf(seat);
+      const partnerBids = bids.filter(b => b.seat === partner && b.type === 'BID');
+      const myBids = bids.filter(b => b.seat === seat && b.type === 'BID');
+      const partnerLastSuit = partnerBids.length ? partnerBids[partnerBids.length - 1].denom : null;
+
+      // Opening bid if nobody has bid yet
+      if (!auction.highestBid) {
+        if (hcp >= 20 && hcp <= 21 && isBalanced) return tryBid(2, 'NT') || { type: 'PASS' };
+        if (hcp >= 15 && hcp <= 17 && isBalanced) return tryBid(1, 'NT') || { type: 'PASS' };
+        if (hcp >= 12) {
+          if (counts.S >= 5 && counts.S >= counts.H) return tryBid(1, 'S');
+          if (counts.H >= 5) return tryBid(1, 'H');
+          if (counts.D > counts.C || (counts.D === 4 && counts.C === 4)) return tryBid(1, 'D');
+          return tryBid(1, 'C');
+        }
+        return { type: 'PASS' };
+      }
+
+      // Responding or rebidding when partner has bid
+      if (partnerLastSuit && partnerLastSuit !== 'NT' && counts[partnerLastSuit] >= 3 && myBids.length === 0) {
+        if (hcp >= 13) {
+          const gameLvl = (partnerLastSuit === 'H' || partnerLastSuit === 'S') ? 4 : 5;
+          const b = tryBid(gameLvl, partnerLastSuit) || tryBid(3, 'NT');
+          if (b) return b;
+        }
+        if (hcp >= 10) {
+          const b = tryBid(3, partnerLastSuit) || tryBid(2, partnerLastSuit);
+          if (b) return b;
+        }
+        if (hcp >= 6) {
+          const b = tryBid(2, partnerLastSuit);
+          if (b) return b;
+        }
+      }
+
+      // General competitive or new-suit / NT bid
+      const longestSuit = SUITS_SORT.slice().sort((a, b) => counts[b] - counts[a])[0];
+      if (hcp >= 13 && isBalanced && auction.highestIdx < bidIndex(3, 'NT')) {
+        const b = tryBid(3, 'NT');
+        if (b && partnerBids.length > 0) return b;
+      }
+      if (hcp >= 11 && counts[longestSuit] >= 5) {
+        for (let lvl = 1; lvl <= 3; lvl++) {
+          const b = tryBid(lvl, longestSuit);
+          if (b) return b;
+        }
+      }
+      if (hcp >= 6 && hcp <= 10 && myBids.length === 0 && partnerBids.length > 0) {
+        const b = tryBid(1, 'NT');
+        if (b) return b;
+      }
+
+      return { type: 'PASS' };
+    }
+
+    function chooseBotCard(room, seat) {
+      const hand = normArr(room.hands?.[seat]);
+      const trick = normArr(room.currentTrick);
+      const trump = room.contract?.denom === 'NT' ? null : room.contract?.denom;
+
+      if (hand.length === 0) return null;
+
+      if (trick.length === 0) {
+        // Lead: cash an Ace if we have one, otherwise top card of longest non-trump suit
+        const ace = hand.find(c => c.rank === 'A' && c.suit !== trump);
+        if (ace) return ace;
+        const counts = suitCounts(hand);
+        const preferred = hand
+          .slice()
+          .sort((a, b) => {
+            if (counts[b.suit] !== counts[a.suit]) return counts[b.suit] - counts[a.suit];
+            return rankValue(b.rank) - rankValue(a.rank);
+          });
+        return preferred[0];
+      }
+
+      const leadSuit = trick[0].card.suit;
+      const inLeadSuit = hand.filter(c => c.suit === leadSuit);
+      const currentWinner = determineTrickWinner(trick, room.contract?.denom || 'NT');
+      const partnerWinning = partnershipOf(currentWinner) === partnershipOf(seat);
+      const winningCard = trick.find(t => t.seat === currentWinner).card;
+
+      if (inLeadSuit.length > 0) {
+        // Must follow suit (inLeadSuit is sorted descending by rank)
+        if (partnerWinning && trick.length === 3) {
+          return inLeadSuit[inLeadSuit.length - 1];
+        }
+        const canBeat = (!trump || winningCard.suit === leadSuit)
+          ? inLeadSuit.filter(c => rankValue(c.rank) > rankValue(winningCard.rank))
+          : [];
+        if (canBeat.length > 0 && !partnerWinning) {
+          // Cheapest winning card
+          return canBeat[canBeat.length - 1];
+        }
+        return inLeadSuit[inLeadSuit.length - 1];
+      }
+
+      // Void in lead suit
+      if (!partnerWinning && trump) {
+        const trumps = hand.filter(c => c.suit === trump);
+        if (trumps.length > 0) {
+          const beatingTrumps = winningCard.suit === trump
+            ? trumps.filter(c => rankValue(c.rank) > rankValue(winningCard.rank))
+            : trumps;
+          if (beatingTrumps.length > 0) {
+            return beatingTrumps[beatingTrumps.length - 1];
+          }
+        }
+      }
+
+      // Discard lowest non-trump card (or lowest card overall)
+      const nonTrumps = hand.filter(c => c.suit !== trump);
+      const pool = nonTrumps.length > 0 ? nonTrumps : hand;
+      return pool.slice().sort((a, b) => rankValue(a.rank) - rankValue(b.rank))[0];
+    }
+
+    // =========================================================================
+    // Room Creation, Joining, Seat Swapping & Game Actions
+    // =========================================================================
+    function getSavedPlayerName() {
+      const inputVal = document.getElementById('input-player-name').value.trim();
+      if (inputVal) {
+        localStorage.setItem(STORAGE_NAME_KEY, inputVal);
+        return inputVal;
+      }
+      const saved = (localStorage.getItem(STORAGE_NAME_KEY) || '').trim();
+      if (saved) {
+        document.getElementById('input-player-name').value = saved;
+        return saved;
+      }
+      return '';
+    }
+
+    async function createRoom() {
+      if (!myUid) {
+        BridgeUI.showToast('Connecting to server...');
+        return;
+      }
+      const playerName = getSavedPlayerName() || 'Host';
+      document.getElementById('input-player-name').value = playerName;
+      localStorage.setItem(STORAGE_NAME_KEY, playerName);
+
+      let roomId = generateRoomCode();
+      for (let tries = 0; tries < 5; tries++) {
+        const snap = await get(ref(db, `rooms/${roomId}`));
+        if (!snap.exists()) break;
+        roomId = generateRoomCode();
+      }
+
+      const initialRoom = {
+        hostUid: myUid,
+        phase: 'WAITING',
+        handNumber: 0,
+        dealer: 'W',
+        vulnerability: 'None',
+        turn: 'N',
+        seats: {
+          N: { uid: myUid, name: playerName, isBot: false },
+          E: null,
+          S: null,
+          W: null
+        },
+        hands: { N: [], E: [], S: [], W: [] },
+        bids: [],
+        contract: null,
+        dummyRevealed: false,
+        currentTrick: [],
+        tricksWon: { NS: 0, EW: 0 },
+        scores: { NS: 0, EW: 0 },
+        lastHandSummary: null,
+        logs: [`${playerName} created table ${roomId}.`]
+      };
+
+      await set(ref(db, `rooms/${roomId}`), initialRoom);
+      window.history.replaceState(null, '', `?room=${roomId}`);
+      subscribeToRoom(roomId);
+      BridgeUI.showToast(`Room ${roomId} created!`);
+    }
+
+    async function joinRoom(rawCode) {
+      if (!myUid) {
+        BridgeUI.showToast('Connecting to server...');
+        return;
+      }
+      const roomId = normalizeRoomCode(rawCode || document.getElementById('input-room-code').value);
+      if (!roomId) {
+        BridgeUI.showToast('Enter a valid room code');
+        return;
+      }
+      const playerName = getSavedPlayerName();
+      if (!playerName) {
+        document.getElementById('input-player-name').focus();
+        BridgeUI.showToast('Please enter your display name first');
+        return;
+      }
+
+      const roomRef = ref(db, `rooms/${roomId}`);
+      const snap = await get(roomRef);
+      if (!snap.exists()) {
+        BridgeUI.showToast(`Room ${roomId} not found`);
+        return;
+      }
+
+      let joinError = null;
+      let assignedSeat = null;
+
+      await runTransaction(roomRef, (room) => {
+        if (!room) {
+          joinError = 'Room not found';
+          return room;
+        }
+        room.seats = room.seats || {};
+        const existingSeat = SEATS.find(s => room.seats[s]?.uid === myUid);
+        if (existingSeat) {
+          room.seats[existingSeat].name = playerName;
+          assignedSeat = existingSeat;
+          return room;
+        }
+
+        // First open seat among ['N', 'E', 'S', 'W']
+        let openSeat = SEATS.find(s => !room.seats[s] || !room.seats[s].uid);
+        // If room is in WAITING and all 4 are filled, replace a bot if one exists
+        if (!openSeat && room.phase === 'WAITING') {
+          openSeat = SEATS.find(s => room.seats[s]?.isBot);
+        }
+
+        if (!openSeat) {
+          joinError = 'Table is full (4/4 players seated)';
+          return; // Abort transaction
+        }
+
+        room.seats[openSeat] = { uid: myUid, name: playerName, isBot: false };
+        room.logs = appendLog(room.logs, `${playerName} joined seat ${openSeat}.`);
+        assignedSeat = openSeat;
+        return room;
+      });
+
+      if (joinError) {
+        // Still allow spectating if room exists? Or notify full. Let's inform clearly.
+        BridgeUI.showToast(joinError);
+        return;
+      }
+
+      window.history.replaceState(null, '', `?room=${roomId}`);
+      document.getElementById('input-room-code').value = roomId;
+      subscribeToRoom(roomId);
+      BridgeUI.showToast(`Joined ${roomId} at seat ${assignedSeat}`);
+    }
+
+    function subscribeToRoom(roomId) {
+      if (roomUnsub) {
+        roomUnsub();
+        roomUnsub = null;
+      }
+      cleanupPresence();
+      currentRoomId = roomId;
+
+      // Track player presence with automatic onDisconnect cleanup
+      presenceRef = ref(db, `rooms/${roomId}/presence/${myUid}`);
+      set(presenceRef, { online: true, updatedAt: serverTimestamp() });
+      onDisconnect(presenceRef).remove();
+
+      const roomRef = ref(db, `rooms/${roomId}`);
+      roomUnsub = onValue(roomRef, (snapshot) => {
+        if (!snapshot.exists()) {
+          BridgeUI.showToast('Room no longer exists');
+          BridgeUI.setView('LOBBY');
+          return;
+        }
+        const room = snapshot.val();
+        currentRoomData = room;
+        renderRoomState(roomId, room);
+        handleHostAutomation(roomId, room);
+      });
+
+      BridgeUI.setView('GAME');
+    }
+
+    function cleanupPresence() {
+      if (presenceRef) {
+        remove(presenceRef).catch(() => {});
+        presenceRef = null;
+      }
+    }
+
+    function renderRoomState(roomId, room) {
+      const seats = room.seats || {};
+      const mySeat = findMySeat(seats);
+      const perspectiveSeat = mySeat || 'S';
+      const isSpectator = !mySeat;
+
+      const rotatedSeats = {};
+      const rotatedHands = {};
+      const voiceStates = room.voiceStates || {};
+
+      SEATS.forEach(vSeat => {
+        const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+        const sInfo = seats[cSeat] || null;
+        if (sInfo) {
+          const vs = sInfo.uid ? voiceStates[sInfo.uid] : null;
+          const voiceStatus = sInfo.isBot
+            ? 'off'
+            : (vs?.connected ? (vs.muted ? 'muted' : 'live') : 'off');
+          rotatedSeats[vSeat] = {
+            ...sInfo,
+            voice: voiceStatus,
+            speaking: Boolean(speakingByUid[sInfo.uid])
+          };
+        } else {
+          rotatedSeats[vSeat] = null;
+        }
+        rotatedHands[vSeat] = normArr(room.hands?.[cSeat]);
+      });
+
+      const rawContract = room.contract || null;
+      const rotatedContract = rawContract
+        ? {
+            ...rawContract,
+            declarer: canonicalToVisual(rawContract.declarer, perspectiveSeat),
+            dummy: canonicalToVisual(rawContract.dummy, perspectiveSeat)
+          }
+        : null;
+
+      const rotatedTrick = normArr(room.currentTrick).map(t => ({
+        seat: canonicalToVisual(t.seat, perspectiveSeat),
+        card: t.card
+      }));
+
+      const flipTeams = partnershipOf(perspectiveSeat) === 'EW';
+      const rawTricks = room.tricksWon || { NS: 0, EW: 0 };
+      const rotatedTricks = flipTeams
+        ? { NS: rawTricks.EW || 0, EW: rawTricks.NS || 0 }
+        : { NS: rawTricks.NS || 0, EW: rawTricks.EW || 0 };
+
+      const rawScores = room.scores || { NS: 0, EW: 0 };
+      const rotatedScores = flipTeams
+        ? { NS: rawScores.EW || 0, EW: rawScores.NS || 0 }
+        : { NS: rawScores.NS || 0, EW: rawScores.EW || 0 };
+
+      let rotatedVuln = room.vulnerability || 'None';
+      if (flipTeams) {
+        if (rotatedVuln === 'NS') rotatedVuln = 'EW';
+        else if (rotatedVuln === 'EW') rotatedVuln = 'NS';
+      }
+
+      const auction = analyzeBidding(room.bids);
+      const rotatedLastBids = {};
+      SEATS.forEach(vSeat => {
+        const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+        rotatedLastBids[vSeat] = auction.lastBySeat[cSeat] || '—';
+      });
+
+      const rotatedTurn = canonicalToVisual(room.turn, perspectiveSeat);
+      const canDouble = !isSpectator && room.phase === 'BIDDING' && room.turn === mySeat &&
+        isBidLegal({ type: 'DOUBLE' }, mySeat, auction);
+      const canRedouble = !isSpectator && room.phase === 'BIDDING' && room.turn === mySeat &&
+        isBidLegal({ type: 'REDOUBLE' }, mySeat, auction);
+
+      let turnBannerText = '';
+      if (room.phase === 'PLAYING' || room.phase === 'DUMMY') {
+        if (rotatedTrick.length === 4) {
+          turnBannerText = 'Trick complete...';
+        } else {
+          const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
+          const leadSuit = rotatedTrick[0]?.card?.suit;
+          const isDummyTurn = rotatedContract && rotatedTurn === rotatedContract.dummy;
+          const actorLabel = isDummyTurn ? `${turnName} (Dummy)` : turnName;
+          const isYouActing = !isSpectator && (
+            (rotatedTurn === 'S' && rotatedContract?.dummy !== 'S') ||
+            (isDummyTurn && rotatedContract?.declarer === 'S')
+          );
+          const prefix = isYouActing ? 'Your Turn' : `Turn: ${actorLabel}`;
+          turnBannerText = leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead any card`;
+        }
+      }
+
+      BridgeUI.renderState({
+        view: 'GAME',
+        roomCode: roomId,
+        phase: room.phase || 'WAITING',
+        mySeat: 'S',
+        isSpectator,
+        dealer: canonicalToVisual(room.dealer || 'N', perspectiveSeat),
+        vulnerability: rotatedVuln,
+        turn: rotatedTurn,
+        dummyRevealed: Boolean(room.dummyRevealed),
+        seats: rotatedSeats,
+        contract: rotatedContract,
+        hands: rotatedHands,
+        currentTrick: rotatedTrick,
+        tricksWon: rotatedTricks,
+        scores: rotatedScores,
+        lastBidIndex: auction.highestIdx,
+        lastBidsBySeat: rotatedLastBids,
+        canDouble,
+        canRedouble,
+        turnBannerText,
+        lastHandSummary: room.lastHandSummary || null,
+        logs: normArr(room.logs)
+      });
+    }
+
+    async function swapSeats(visualSeatA, visualSeatB) {
+      if (!currentRoomId || !currentRoomData || currentRoomData.phase !== 'WAITING') return;
+      const mySeat = findMySeat(currentRoomData.seats) || 'S';
+      const seatA = visualToCanonical(visualSeatA, mySeat);
+      const seatB = visualToCanonical(visualSeatB, mySeat);
+      if (!seatA || !seatB || seatA === seatB) return;
+
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room || room.phase !== 'WAITING') return room;
+        room.seats = room.seats || {};
+        const a = room.seats[seatA] || null;
+        const b = room.seats[seatB] || null;
+        room.seats[seatA] = b;
+        room.seats[seatB] = a;
+        const nameA = a?.name || 'Empty';
+        const nameB = b?.name || 'Empty';
+        room.logs = appendLog(room.logs, `Swapped ${seatA} (${nameA}) ↔ ${seatB} (${nameB}).`);
+        return room;
+      });
+    }
+
+    async function fillWithBots() {
+      if (!currentRoomId || !currentRoomData) return;
+      if (currentRoomData.hostUid !== myUid) {
+        BridgeUI.showToast('Only the table host can add bots');
+        return;
+      }
+      if (currentRoomData.phase !== 'WAITING') return;
+
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room || room.phase !== 'WAITING') return room;
+        room.seats = room.seats || {};
+        let added = 0;
+        for (const s of SEATS) {
+          if (!room.seats[s] || !room.seats[s].uid) {
+            room.seats[s] = { uid: `bot_${s}`, name: BOT_NAMES[s], isBot: true };
+            added++;
+          }
+        }
+        if (added > 0) {
+          room.logs = appendLog(room.logs, `Host filled ${added} open seat(s) with AI bots.`);
+        }
+        return room;
+      });
+    }
+
+    async function dealNewHand() {
+      if (!currentRoomId || !currentRoomData) return;
+      const seats = currentRoomData.seats || {};
+      const allSeated = SEATS.every(s => seats[s] && seats[s].uid);
+      if (!allSeated) {
+        BridgeUI.showToast('4 players needed (or click Fill with Bots)');
+        return;
+      }
+
+      const hands = createSortedHands();
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room) return room;
+        const nextHandNumber = (room.handNumber || 0) + 1;
+        const nextDealer = nextHandNumber === 1 ? 'N' : nextSeat(room.dealer || 'N');
+        const nextVuln = VULNS[(nextHandNumber - 1) % 4];
+        room.phase = 'BIDDING';
+        room.handNumber = nextHandNumber;
+        room.dealer = nextDealer;
+        room.vulnerability = nextVuln;
+        room.turn = nextDealer;
+        room.hands = hands;
+        room.bids = [];
+        room.contract = null;
+        room.dummyRevealed = false;
+        room.currentTrick = [];
+        room.tricksWon = { NS: 0, EW: 0 };
+        room.lastHandSummary = null;
+        room.logs = appendLog(
+          room.logs,
+          `--- Hand #${nextHandNumber} dealt (Dealer: ${room.seats?.[nextDealer]?.name || nextDealer}, Vuln: ${nextVuln}) ---`
+        );
+        return room;
+      });
+    }
+
+    async function submitBid(seat, bid) {
+      if (!currentRoomId) return;
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room || room.phase !== 'BIDDING' || room.turn !== seat) return room;
+        const bids = normArr(room.bids);
+        const auction = analyzeBidding(bids);
+        if (!isBidLegal(bid, seat, auction)) return room;
+
+        const entry = { seat, ...bid };
+        bids.push(entry);
+        room.bids = bids;
+        const playerName = room.seats?.[seat]?.name || seat;
+        room.logs = appendLog(room.logs, `${playerName} bids ${formatBidShort(entry)}.`);
+
+        const updatedAuction = analyzeBidding(bids);
+        if (updatedAuction.passedOut) {
+          room.turn = null;
+          room.logs = appendLog(room.logs, 'All Pass — Hand Passed Out! Redealing...');
+        } else if (updatedAuction.auctionClosed && updatedAuction.contract) {
+          room.contract = updatedAuction.contract;
+          room.phase = 'PLAYING';
+          room.dummyRevealed = false;
+          room.currentTrick = [];
+          room.tricksWon = { NS: 0, EW: 0 };
+          room.turn = nextSeat(updatedAuction.contract.declarer);
+          const declName = room.seats?.[updatedAuction.contract.declarer]?.name || updatedAuction.contract.declarer;
+          const dblTxt = updatedAuction.contract.redoubled ? 'XX' : (updatedAuction.contract.doubled ? 'X' : '');
+          room.logs = appendLog(
+            room.logs,
+            `Contract: ${updatedAuction.contract.level}${SUIT_SYMBOLS[updatedAuction.contract.denom]}${dblTxt} by ${declName}.`
+          );
+        } else {
+          room.turn = nextSeat(seat);
+        }
+        return room;
+      });
+    }
+
+    async function submitPlayCard(seat, card) {
+      if (!currentRoomId) return;
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return room;
+        if (room.turn !== seat) return room;
+        const trick = normArr(room.currentTrick);
+        if (trick.length >= 4) return room;
+
+        const hand = normArr(room.hands?.[seat]);
+        const cardIdx = hand.findIndex(c => c.suit === card.suit && c.rank === card.rank);
+        if (cardIdx === -1) return room;
+
+        if (trick.length > 0) {
+          const leadSuit = trick[0].card.suit;
+          const hasLead = hand.some(c => c.suit === leadSuit);
+          if (hasLead && card.suit !== leadSuit) return room;
+        }
+
+        hand.splice(cardIdx, 1);
+        room.hands = room.hands || {};
+        room.hands[seat] = hand;
+        trick.push({ seat, card });
+        room.currentTrick = trick;
+
+        // Reveal Dummy immediately after the opening lead is played
+        const totalTricksPlayed = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+        if (totalTricksPlayed === 0 && trick.length === 1) {
+          room.dummyRevealed = true;
+          const openerName = room.seats?.[seat]?.name || seat;
+          room.logs = appendLog(room.logs, `${openerName} leads ${card.rank}${SUIT_SYMBOLS[card.suit]}. Dummy revealed.`);
+        }
+
+        if (trick.length < 4) {
+          room.turn = nextSeat(seat);
+        } else {
+          room.turn = null; // Pause ~1.3s so all players see the 4th card
+        }
+        return room;
+      });
+    }
+
+    async function resolveCompletedTrick(roomId, expectedKey) {
+      await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+        if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return room;
+        const trick = normArr(room.currentTrick);
+        if (trick.length !== 4) return room;
+        const key = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick.map(t => t.seat + t.card.suit + t.card.rank).join(',')}`;
+        if (key !== expectedKey) return room;
+
+        const winner = determineTrickWinner(trick, room.contract?.denom || 'NT');
+        const winSide = partnershipOf(winner);
+        room.tricksWon = room.tricksWon || { NS: 0, EW: 0 };
+        room.tricksWon[winSide] = (room.tricksWon[winSide] || 0) + 1;
+        room.currentTrick = [];
+
+        const winName = room.seats?.[winner]?.name || winner;
+        room.logs = appendLog(room.logs, `${winName} wins the trick (${room.tricksWon.NS}-${room.tricksWon.EW}).`);
+
+        if ((room.tricksWon.NS || 0) + (room.tricksWon.EW || 0) >= 13) {
+          const scoreResult = calculateBridgeScore(room.contract, room.tricksWon, room.vulnerability, room.seats);
+          room.scores = room.scores || { NS: 0, EW: 0 };
+          room.scores[scoreResult.awardSide] = (room.scores[scoreResult.awardSide] || 0) + scoreResult.points;
+          room.lastHandSummary = {
+            headline: scoreResult.headline,
+            details: scoreResult.details
+          };
+          room.phase = 'SUMMARY';
+          room.turn = null;
+          room.logs = appendLog(room.logs, scoreResult.logLine);
+        } else {
+          room.turn = winner;
+        }
+        return room;
+      });
+    }
+
+    async function setPhaseWaiting() {
+      if (!currentRoomId) return;
+      await runTransaction(ref(db, `rooms/${currentRoomId}`), (room) => {
+        if (!room) return room;
+        room.phase = 'WAITING';
+        room.contract = null;
+        room.dummyRevealed = false;
+        room.currentTrick = [];
+        room.turn = null;
+        room.logs = appendLog(room.logs, 'Returned to table seats for partner swap.');
+        return room;
+      });
+    }
+
+    // =========================================================================
+    // Host-Only Automation (Bot Moves, Trick Resolution, Passed-Out Redeal, Host Migration)
+    // =========================================================================
+    function handleHostAutomation(roomId, room) {
+      // Automatic host failover if original host disconnected from presence
+      const presence = room.presence || {};
+      const hostOnline = room.hostUid && Boolean(presence[room.hostUid]);
+      if (!hostOnline) {
+        const onlineSeated = SEATS
+          .map(s => room.seats?.[s])
+          .filter(p => p && !p.isBot && p.uid && presence[p.uid]);
+        if (onlineSeated.length > 0 && onlineSeated[0].uid === myUid) {
+          update(ref(db, `rooms/${roomId}`), { hostUid: myUid }).catch(() => {});
+          return;
+        }
+      }
+
+      if (room.hostUid !== myUid) return;
+
+      // 1. Handle 4-pass Passed Out redeal
+      if (room.phase === 'BIDDING') {
+        const bids = normArr(room.bids);
+        const auction = analyzeBidding(bids);
+        if (auction.passedOut) {
+          const pKey = `${room.handNumber}_passed_out`;
+          if (passOutKey !== pKey) {
+            passOutKey = pKey;
+            clearTimeout(passOutTimer);
+            passOutTimer = setTimeout(() => {
+              passOutKey = null;
+              dealNewHand();
+            }, 1400);
+          }
+          return;
+        }
+      }
+
+      // 2. Handle 4-card trick pause (~1.3s) & winner resolution
+      if (room.phase === 'PLAYING' || room.phase === 'DUMMY') {
+        const trick = normArr(room.currentTrick);
+        if (trick.length === 4) {
+          const tKey = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick.map(t => t.seat + t.card.suit + t.card.rank).join(',')}`;
+          if (trickClearKey !== tKey) {
+            trickClearKey = tKey;
+            clearTimeout(trickClearTimer);
+            trickClearTimer = setTimeout(() => {
+              trickClearKey = null;
+              resolveCompletedTrick(roomId, tKey);
+            }, 1300);
+          }
+          return;
+        }
+      }
+
+      // 3. Handle bot turn (bidding or playing, including when Declarer bot plays Dummy)
+      if (!room.turn) return;
+      const turnSeat = room.turn;
+      const seatInfo = room.seats?.[turnSeat];
+      const isBotTurn = Boolean(seatInfo?.isBot);
+      const isDummyControlledByBotDeclarer =
+        (room.phase === 'PLAYING' || room.phase === 'DUMMY') &&
+        room.contract?.dummy === turnSeat &&
+        Boolean(room.seats?.[room.contract.declarer]?.isBot);
+
+      if (room.phase === 'BIDDING' && isBotTurn) {
+        const bKey = `${room.handNumber}_bid_${normArr(room.bids).length}_${turnSeat}`;
+        if (botActionKey !== bKey) {
+          botActionKey = bKey;
+          clearTimeout(botTimer);
+          botTimer = setTimeout(() => {
+            botActionKey = null;
+            if (currentRoomData && currentRoomData.phase === 'BIDDING' && currentRoomData.turn === turnSeat) {
+              const botBid = chooseBotBid(currentRoomData, turnSeat);
+              submitBid(turnSeat, botBid);
+            }
+          }, 550);
+        }
+      } else if ((room.phase === 'PLAYING' || room.phase === 'DUMMY') && (isBotTurn || isDummyControlledByBotDeclarer)) {
+        // If Dummy is human, human declarer plays Dummy unless declarer is a bot
+        const isHumanDeclarerPlayingBotDummy =
+          room.contract?.dummy === turnSeat && !room.seats?.[room.contract.declarer]?.isBot;
+        if (isHumanDeclarerPlayingBotDummy) return;
+
+        const trickLen = normArr(room.currentTrick).length;
+        const playedCount = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+        const cKey = `${room.handNumber}_play_${playedCount}_${trickLen}_${turnSeat}`;
+        if (botActionKey !== cKey) {
+          botActionKey = cKey;
+          clearTimeout(botTimer);
+          botTimer = setTimeout(() => {
+            botActionKey = null;
+            if (currentRoomData && (currentRoomData.phase === 'PLAYING' || currentRoomData.phase === 'DUMMY') && currentRoomData.turn === turnSeat) {
+              const card = chooseBotCard(currentRoomData, turnSeat);
+              if (card) submitPlayCard(turnSeat, card);
+            }
+          }, 650);
+        }
+      }
+    }
+
+    // =========================================================================
+    // WebRTC 4-Way Mesh Voice Chat + Web Audio AnalyserNode Speaking Pulse
+    // =========================================================================
+    let voiceJoined = false;
+    let isMuted = false;
+    let localStream = null;
+    let audioCtx = null;
+    let localAnalyser = null;
+    let speakingTimer = null;
+    let voiceStatesUnsub = null;
+    let signalsUnsub = null;
+    let localVoiceRef = null;
+    const peerConnections = {}; // peerUid -> { pc, iceQueue, remoteStream, audioEl, analyser }
+    const speakingByUid = {};
+
+    function updateVoiceHeaderUI() {
+      const dot = document.getElementById('voice-status-dot');
+      const text = document.getElementById('voice-status-text');
+      const btnVoice = document.getElementById('btn-toggle-voice');
+      const btnMute = document.getElementById('btn-toggle-mute');
+
+      if (!voiceJoined) {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        text.textContent = 'Voice Off';
+        text.className = 'text-[11px] font-medium text-slate-300 hidden md:inline';
+        btnVoice.textContent = 'Voice';
+        btnVoice.className = 'px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] sm:text-xs font-semibold transition';
+        btnMute.textContent = 'Mute';
+        btnMute.disabled = true;
+      } else {
+        dot.className = isMuted
+          ? 'w-2 h-2 rounded-full bg-rose-500'
+          : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        text.textContent = isMuted ? 'Muted' : 'Mic Live';
+        text.className = `text-[11px] font-medium hidden md:inline ${isMuted ? 'text-rose-300' : 'text-emerald-200'}`;
+        btnVoice.textContent = 'Leave';
+        btnVoice.className = 'px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 text-white text-[10px] sm:text-xs font-semibold transition';
+        btnMute.textContent = isMuted ? 'Unmute' : 'Mute';
+        btnMute.disabled = false;
+      }
+    }
+
+    function sendSignal(toUid, payload) {
+      if (!currentRoomId || !myUid) return;
+      const sigRef = push(ref(db, `rooms/${currentRoomId}/webrtcSignals/${toUid}`));
+      set(sigRef, { from: myUid, ...payload }).catch(() => {});
+    }
+
+    function closePeer(peerUid) {
+      const entry = peerConnections[peerUid];
+      if (!entry) return;
+      try { entry.pc.close(); } catch {}
+      if (entry.audioEl) entry.audioEl.remove();
+      delete peerConnections[peerUid];
+      speakingByUid[peerUid] = false;
+      updateSpeakingUI(peerUid, false);
+    }
+
+    function updateSpeakingUI(uid, isSpeaking) {
+      if (!currentRoomData?.seats) return;
+      const mySeat = findMySeat(currentRoomData.seats) || 'S';
+      const cSeat = SEATS.find(s => currentRoomData.seats[s]?.uid === uid);
+      if (!cSeat) return;
+      const vSeat = canonicalToVisual(cSeat, mySeat);
+      BridgeUI.setSpeaking(vSeat, isSpeaking);
+    }
+
+    function attachAnalyser(stream) {
+      if (!audioCtx) return null;
+      try {
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.6;
+        src.connect(analyser);
+        return analyser;
+      } catch {
+        return null;
+      }
+    }
+
+    function readVolume(analyser) {
+      if (!analyser) return 0;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      return sum / data.length;
+    }
+
+    function createPeerConnection(peerUid, isInitiator) {
+      if (peerConnections[peerUid]) return peerConnections[peerUid];
+
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const entry = { pc, iceQueue: [], remoteStream: null, audioEl: null, analyser: null };
+      peerConnections[peerUid] = entry;
+
+      if (localStream) {
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendSignal(peerUid, { type: 'candidate', candidate: event.candidate.toJSON() });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const stream = event.streams?.[0] || new MediaStream([event.track]);
+        entry.remoteStream = stream;
+        if (!entry.audioEl) {
+          const audioEl = document.createElement('audio');
+          audioEl.autoplay = true;
+          audioEl.playsInline = true;
+          audioEl.srcObject = stream;
+          document.getElementById('webrtc-audio-pool').appendChild(audioEl);
+          audioEl.play().catch(() => {});
+          entry.audioEl = audioEl;
+        } else {
+          entry.audioEl.srcObject = stream;
+        }
+        entry.analyser = attachAnalyser(stream);
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          closePeer(peerUid);
+        }
+      };
+
+      if (isInitiator) {
+        pc.createOffer()
+          .then(offer => pc.setLocalDescription(offer))
+          .then(() => {
+            sendSignal(peerUid, { type: 'offer', sdp: pc.localDescription.toJSON() });
+          })
+          .catch(() => {});
+      }
+
+      return entry;
+    }
+
+    async function handleIncomingSignal(fromUid, sig) {
+      if (!voiceJoined || !fromUid || fromUid === myUid) return;
+      try {
+        if (sig.type === 'offer') {
+          if (peerConnections[fromUid]) closePeer(fromUid);
+          const entry = createPeerConnection(fromUid, false);
+          await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+          for (const cand of entry.iceQueue) {
+            await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+          }
+          entry.iceQueue = [];
+          const answer = await entry.pc.createAnswer();
+          await entry.pc.setLocalDescription(answer);
+          sendSignal(fromUid, { type: 'answer', sdp: entry.pc.localDescription.toJSON() });
+        } else if (sig.type === 'answer') {
+          const entry = peerConnections[fromUid];
+          if (!entry) return;
+          if (entry.pc.signalingState === 'have-local-offer') {
+            await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+            for (const cand of entry.iceQueue) {
+              await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+            }
+            entry.iceQueue = [];
+          }
+        } else if (sig.type === 'candidate' && sig.candidate) {
+          const entry = peerConnections[fromUid];
+          if (!entry) return;
+          if (entry.pc.remoteDescription) {
+            await entry.pc.addIceCandidate(new RTCIceCandidate(sig.candidate));
+          } else {
+            entry.iceQueue.push(sig.candidate);
+          }
+        }
+      } catch (err) {
+        console.warn('WebRTC signal error:', err);
+      }
+    }
+
+    async function joinVoice() {
+      if (!currentRoomId || !myUid) return;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+      } catch {
+        BridgeUI.showToast('Microphone permission denied or unavailable');
+        return;
+      }
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume().catch(() => {});
+        }
+        localAnalyser = attachAnalyser(localStream);
+      }
+
+      voiceJoined = true;
+      isMuted = false;
+      updateVoiceHeaderUI();
+
+      // Publish voice state with automatic onDisconnect cleanup
+      localVoiceRef = ref(db, `rooms/${currentRoomId}/voiceStates/${myUid}`);
+      await set(localVoiceRef, { connected: true, muted: false, updatedAt: serverTimestamp() });
+      onDisconnect(localVoiceRef).remove();
+
+      // Also clean stale signals on disconnect
+      const mySignalsRef = ref(db, `rooms/${currentRoomId}/webrtcSignals/${myUid}`);
+      onDisconnect(mySignalsRef).remove();
+
+      signalsUnsub = onChildAdded(mySignalsRef, (snap) => {
+        const sig = snap.val();
+        remove(snap.ref).catch(() => {});
+        if (sig) handleIncomingSignal(sig.from, sig);
+      });
+
+      const voiceStatesRef = ref(db, `rooms/${currentRoomId}/voiceStates`);
+      voiceStatesUnsub = onValue(voiceStatesRef, (snap) => {
+        if (!voiceJoined) return;
+        const states = snap.val() || {};
+        const activePeers = Object.keys(states).filter(uid => uid !== myUid && states[uid]?.connected);
+
+        // Clean up disconnected peers
+        Object.keys(peerConnections).forEach(uid => {
+          if (!activePeers.includes(uid)) closePeer(uid);
+        });
+
+        // Deterministic initiator avoids WebRTC offer glare
+        activePeers.forEach(peerUid => {
+          if (!peerConnections[peerUid] && myUid < peerUid) {
+            createPeerConnection(peerUid, true);
+          }
+        });
+      });
+
+      speakingTimer = setInterval(() => {
+        if (!voiceJoined) return;
+        const localVol = isMuted ? 0 : readVolume(localAnalyser);
+        const localSpeaking = localVol > 14;
+        if (speakingByUid[myUid] !== localSpeaking) {
+          speakingByUid[myUid] = localSpeaking;
+          updateSpeakingUI(myUid, localSpeaking);
+        }
+        Object.entries(peerConnections).forEach(([peerUid, entry]) => {
+          const peerMuted = Boolean(currentRoomData?.voiceStates?.[peerUid]?.muted);
+          const vol = peerMuted ? 0 : readVolume(entry.analyser);
+          const isSpk = vol > 14;
+          if (speakingByUid[peerUid] !== isSpk) {
+            speakingByUid[peerUid] = isSpk;
+            updateSpeakingUI(peerUid, isSpk);
+          }
+        });
+      }, 140);
+
+      BridgeUI.showToast('Voice channel connected');
+    }
+
+    async function leaveVoice() {
+      voiceJoined = false;
+      isMuted = false;
+      clearInterval(speakingTimer);
+      speakingTimer = null;
+
+      if (signalsUnsub) { signalsUnsub(); signalsUnsub = null; }
+      if (voiceStatesUnsub) { voiceStatesUnsub(); voiceStatesUnsub = null; }
+
+      Object.keys(peerConnections).forEach(closePeer);
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      localAnalyser = null;
+
+      if (myUid) {
+        speakingByUid[myUid] = false;
+        updateSpeakingUI(myUid, false);
+      }
+      if (localVoiceRef) {
+        remove(localVoiceRef).catch(() => {});
+        localVoiceRef = null;
+      }
+      updateVoiceHeaderUI();
+    }
+
+    function toggleMute() {
+      if (!voiceJoined || !localStream) {
+        BridgeUI.showToast('Click Voice first to join the channel');
+        return;
+      }
+      isMuted = !isMuted;
+      localStream.getAudioTracks().forEach(t => { t.enabled = !isMuted; });
+      if (localVoiceRef) {
+        update(localVoiceRef, { muted: isMuted, updatedAt: serverTimestamp() }).catch(() => {});
+      }
+      if (isMuted && myUid) {
+        speakingByUid[myUid] = false;
+        updateSpeakingUI(myUid, false);
+      }
+      updateVoiceHeaderUI();
+    }
+
+    // =========================================================================
+    // Wire BridgeUI Callbacks & Auth Boot
+    // =========================================================================
+    BridgeUI.onSwapSeats((vSeatA, vSeatB) => swapSeats(vSeatA, vSeatB));
+    BridgeUI.onFillBots(() => fillWithBots());
+    BridgeUI.onStartTable(() => dealNewHand());
+    BridgeUI.onNextHand(() => dealNewHand());
+    BridgeUI.onSummarySwap(() => setPhaseWaiting());
+
+    BridgeUI.onBid((bid) => {
+      const mySeat = findMySeat(currentRoomData?.seats);
+      if (!mySeat) return;
+      submitBid(mySeat, bid);
+    });
+
+    BridgeUI.onPlayCard((visualSeat, card) => {
+      const mySeat = findMySeat(currentRoomData?.seats);
+      if (!mySeat) return;
+      const canonicalSeat = visualToCanonical(visualSeat, mySeat);
+      submitPlayCard(canonicalSeat, card);
+    });
+
+    BridgeUI.onToggleVoice(() => {
+      if (voiceJoined) {
+        leaveVoice();
+      } else {
+        joinVoice();
+      }
+    });
+
+    BridgeUI.onToggleMute(() => toggleMute());
+
+    document.getElementById('btn-create-room').addEventListener('click', createRoom);
+    document.getElementById('btn-join-room').addEventListener('click', () => joinRoom());
+    document.getElementById('input-room-code').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') joinRoom();
+    });
+    document.getElementById('input-player-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const code = document.getElementById('input-room-code').value.trim();
+        if (code) joinRoom(code);
+        else createRoom();
+      }
+    });
+
+    updateVoiceHeaderUI();
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
+      myUid = user.uid;
+
+      const savedName = (localStorage.getItem(STORAGE_NAME_KEY) || '').trim();
+      if (savedName) {
+        document.getElementById('input-player-name').value = savedName;
+      }
+
+      const incomingRoom = BridgeUI.getRoomParam();
+      if (incomingRoom && !autoJoinAttempted) {
+        autoJoinAttempted = true;
+        const normalized = normalizeRoomCode(incomingRoom);
+        document.getElementById('input-room-code').value = normalized;
+        if (savedName) {
+          await joinRoom(normalized);
+        } else {
+          document.getElementById('input-player-name').focus();
+        }
+      }
+    });
+
+    signInAnonymously(auth).catch((err) => {
+      console.error('Anonymous sign-in failed:', err);
+      BridgeUI.showToast('Firebase Auth failed — ensure Anonymous sign-in is enabled.');
+    });
+  </script>
+</body>
+</html>

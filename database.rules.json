@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        "voiceStates": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid"
+          }
+        },
+        "presence": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid"
+          }
+        },
+        "webrtcSignals": {
+          "$toUid": {
+            ".read": "auth != null && auth.uid === $toUid",
+            ".write": "auth != null"
+          }
+        }
+      }
+    }
+  }
+}

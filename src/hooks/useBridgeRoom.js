@@ -1,0 +1,721 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import {
+  get,
+  onDisconnect,
+  onValue,
+  ref,
+  remove,
+  runTransaction,
+  serverTimestamp,
+  set,
+  update
+} from 'firebase/database';
+import { auth, db } from '../firebase/client';
+import {
+  analyzeBidding,
+  appendLog,
+  BOT_NAMES,
+  calculateBridgeScore,
+  canonicalToVisual,
+  chooseBotBid,
+  chooseBotCard,
+  createSortedHands,
+  determineTrickWinner,
+  findMySeat,
+  formatBidShort,
+  generateRoomCode,
+  isBidLegal,
+  nextSeat,
+  normArr,
+  normalizeRoomCode,
+  partnershipOf,
+  SEATS,
+  SUIT_SYMBOLS,
+  visualToCanonical,
+  VULNS
+} from '../engine/bridgeEngine';
+
+const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
+let authInitPromise = null;
+
+function ensureAnonymousSignIn() {
+  if (auth.currentUser) return Promise.resolve(auth.currentUser);
+  if (!authInitPromise) {
+    authInitPromise = signInAnonymously(auth).catch((err) => {
+      authInitPromise = null;
+      throw err;
+    });
+  }
+  return authInitPromise;
+}
+
+export function getRoomParam() {
+  return new URLSearchParams(window.location.search).get('room');
+}
+
+export function useBridgeRoom(onToast) {
+  const [myUid, setMyUid] = useState(null);
+  const [roomId, setRoomId] = useState(() => {
+    const param = getRoomParam();
+    return param ? normalizeRoomCode(param) : '';
+  });
+  const [roomData, setRoomData] = useState(null);
+  const [view, setView] = useState('LOBBY');
+  const [playerName, setPlayerName] = useState(() => (localStorage.getItem(STORAGE_NAME_KEY) || '').trim());
+  const [roomCodeInput, setRoomCodeInput] = useState(() => {
+    const param = getRoomParam();
+    return param ? normalizeRoomCode(param) : '';
+  });
+
+  const roomDataRef = useRef(null);
+  roomDataRef.current = roomData;
+  const roomUnsubRef = useRef(null);
+  const presenceDbRef = useRef(null);
+  const botTimerRef = useRef(null);
+  const botActionKeyRef = useRef(null);
+  const trickTimerRef = useRef(null);
+  const trickKeyRef = useRef(null);
+  const passOutTimerRef = useRef(null);
+  const passOutKeyRef = useRef(null);
+  const autoJoinAttemptedRef = useRef(false);
+
+  const cleanupRoomListeners = useCallback(() => {
+    if (roomUnsubRef.current) {
+      roomUnsubRef.current();
+      roomUnsubRef.current = null;
+    }
+    if (presenceDbRef.current) {
+      remove(presenceDbRef.current).catch(() => {});
+      presenceDbRef.current = null;
+    }
+    clearTimeout(botTimerRef.current);
+    clearTimeout(trickTimerRef.current);
+    clearTimeout(passOutTimerRef.current);
+  }, []);
+
+  const dealNewHand = useCallback(async (targetRoomId = roomId) => {
+    const activeRoom = roomDataRef.current;
+    if (!targetRoomId || !activeRoom) return;
+    const seats = activeRoom.seats || {};
+    if (!SEATS.every(s => seats[s]?.uid)) {
+      onToast?.('4 players needed (or click Fill with Bots)');
+      return;
+    }
+
+    const hands = createSortedHands();
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room) return room;
+      const nextHandNumber = (room.handNumber || 0) + 1;
+      const nextDealer = nextHandNumber === 1 ? 'N' : nextSeat(room.dealer || 'N');
+      const nextVuln = VULNS[(nextHandNumber - 1) % 4];
+      room.phase = 'BIDDING';
+      room.handNumber = nextHandNumber;
+      room.dealer = nextDealer;
+      room.vulnerability = nextVuln;
+      room.turn = nextDealer;
+      room.hands = hands;
+      room.bids = [];
+      room.contract = null;
+      room.dummyRevealed = false;
+      room.currentTrick = [];
+      room.tricksWon = { NS: 0, EW: 0 };
+      room.lastHandSummary = null;
+      room.logs = appendLog(
+        room.logs,
+        `--- Hand #${nextHandNumber} dealt (Dealer: ${room.seats?.[nextDealer]?.name || nextDealer}, Vuln: ${nextVuln}) ---`
+      );
+      return room;
+    });
+  }, [onToast, roomId]);
+
+  const submitBid = useCallback(async (seat, bid, targetRoomId = roomId) => {
+    if (!targetRoomId) return;
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room || room.phase !== 'BIDDING' || room.turn !== seat) return room;
+      const bids = normArr(room.bids);
+      const auction = analyzeBidding(bids);
+      if (!isBidLegal(bid, seat, auction)) return room;
+
+      const entry = { seat, ...bid };
+      bids.push(entry);
+      room.bids = bids;
+      const pName = room.seats?.[seat]?.name || seat;
+      room.logs = appendLog(room.logs, `${pName} bids ${formatBidShort(entry)}.`);
+
+      const updatedAuction = analyzeBidding(bids);
+      if (updatedAuction.passedOut) {
+        room.turn = null;
+        room.logs = appendLog(room.logs, 'All Pass — Hand Passed Out! Redealing...');
+      } else if (updatedAuction.auctionClosed && updatedAuction.contract) {
+        room.contract = updatedAuction.contract;
+        room.phase = 'PLAYING';
+        room.dummyRevealed = false;
+        room.currentTrick = [];
+        room.tricksWon = { NS: 0, EW: 0 };
+        room.turn = nextSeat(updatedAuction.contract.declarer);
+        const declName = room.seats?.[updatedAuction.contract.declarer]?.name || updatedAuction.contract.declarer;
+        const dblTxt = updatedAuction.contract.redoubled ? 'XX' : updatedAuction.contract.doubled ? 'X' : '';
+        room.logs = appendLog(
+          room.logs,
+          `Contract: ${updatedAuction.contract.level}${SUIT_SYMBOLS[updatedAuction.contract.denom]}${dblTxt} by ${declName}.`
+        );
+      } else {
+        room.turn = nextSeat(seat);
+      }
+      return room;
+    });
+  }, [roomId]);
+
+  const submitPlayCard = useCallback(async (seat, card, targetRoomId = roomId) => {
+    if (!targetRoomId) return;
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return room;
+      if (room.turn !== seat) return room;
+      const trick = normArr(room.currentTrick);
+      if (trick.length >= 4) return room;
+
+      const hand = normArr(room.hands?.[seat]);
+      const cardIdx = hand.findIndex(c => c.suit === card.suit && c.rank === card.rank);
+      if (cardIdx === -1) return room;
+
+      if (trick.length > 0) {
+        const leadSuit = trick[0].card.suit;
+        const hasLead = hand.some(c => c.suit === leadSuit);
+        if (hasLead && card.suit !== leadSuit) return room;
+      }
+
+      hand.splice(cardIdx, 1);
+      room.hands = room.hands || {};
+      room.hands[seat] = hand;
+      trick.push({ seat, card });
+      room.currentTrick = trick;
+
+      const totalTricksPlayed = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+      if (totalTricksPlayed === 0 && trick.length === 1) {
+        room.dummyRevealed = true;
+        const openerName = room.seats?.[seat]?.name || seat;
+        room.logs = appendLog(room.logs, `${openerName} leads ${card.rank}${SUIT_SYMBOLS[card.suit]}. Dummy revealed.`);
+      }
+
+      room.turn = trick.length < 4 ? nextSeat(seat) : null;
+      return room;
+    });
+  }, [roomId]);
+
+  const resolveCompletedTrick = useCallback(async (targetRoomId, expectedKey) => {
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return room;
+      const trick = normArr(room.currentTrick);
+      if (trick.length !== 4) return room;
+      const key = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick
+        .map(t => t.seat + t.card.suit + t.card.rank)
+        .join(',')}`;
+      if (key !== expectedKey) return room;
+
+      const winner = determineTrickWinner(trick, room.contract?.denom || 'NT');
+      const winSide = partnershipOf(winner);
+      room.tricksWon = room.tricksWon || { NS: 0, EW: 0 };
+      room.tricksWon[winSide] = (room.tricksWon[winSide] || 0) + 1;
+      room.currentTrick = [];
+
+      const winName = room.seats?.[winner]?.name || winner;
+      room.logs = appendLog(room.logs, `${winName} wins the trick (${room.tricksWon.NS}-${room.tricksWon.EW}).`);
+
+      if ((room.tricksWon.NS || 0) + (room.tricksWon.EW || 0) >= 13) {
+        const scoreResult = calculateBridgeScore(room.contract, room.tricksWon, room.vulnerability, room.seats);
+        room.scores = room.scores || { NS: 0, EW: 0 };
+        room.scores[scoreResult.awardSide] = (room.scores[scoreResult.awardSide] || 0) + scoreResult.points;
+        room.lastHandSummary = {
+          headline: scoreResult.headline,
+          details: scoreResult.details
+        };
+        room.phase = 'SUMMARY';
+        room.turn = null;
+        room.logs = appendLog(room.logs, scoreResult.logLine);
+      } else {
+        room.turn = winner;
+      }
+      return room;
+    });
+  }, []);
+
+  const handleHostAutomation = useCallback((targetRoomId, room, uid) => {
+    if (!uid || !room) return;
+    const presence = room.presence || {};
+    const hostOnline = room.hostUid && Boolean(presence[room.hostUid]);
+    if (!hostOnline) {
+      const onlineSeated = SEATS
+        .map(s => room.seats?.[s])
+        .filter(p => p && !p.isBot && p.uid && presence[p.uid]);
+      if (onlineSeated.length > 0 && onlineSeated[0].uid === uid) {
+        update(ref(db, `rooms/${targetRoomId}`), { hostUid: uid }).catch(() => {});
+        return;
+      }
+    }
+
+    if (room.hostUid !== uid) return;
+
+    if (room.phase === 'BIDDING') {
+      const bids = normArr(room.bids);
+      const auction = analyzeBidding(bids);
+      if (auction.passedOut) {
+        const pKey = `${room.handNumber}_passed_out`;
+        if (passOutKeyRef.current !== pKey) {
+          passOutKeyRef.current = pKey;
+          clearTimeout(passOutTimerRef.current);
+          passOutTimerRef.current = setTimeout(() => {
+            passOutKeyRef.current = null;
+            dealNewHand(targetRoomId);
+          }, 1400);
+        }
+        return;
+      }
+    }
+
+    if (room.phase === 'PLAYING' || room.phase === 'DUMMY') {
+      const trick = normArr(room.currentTrick);
+      if (trick.length === 4) {
+        const tKey = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick
+          .map(t => t.seat + t.card.suit + t.card.rank)
+          .join(',')}`;
+        if (trickKeyRef.current !== tKey) {
+          trickKeyRef.current = tKey;
+          clearTimeout(trickTimerRef.current);
+          trickTimerRef.current = setTimeout(() => {
+            trickKeyRef.current = null;
+            resolveCompletedTrick(targetRoomId, tKey);
+          }, 1300);
+        }
+        return;
+      }
+    }
+
+    if (!room.turn) return;
+    const turnSeat = room.turn;
+    const seatInfo = room.seats?.[turnSeat];
+    const isBotTurn = Boolean(seatInfo?.isBot);
+    const isDummyByBotDeclarer =
+      (room.phase === 'PLAYING' || room.phase === 'DUMMY') &&
+      room.contract?.dummy === turnSeat &&
+      Boolean(room.seats?.[room.contract.declarer]?.isBot);
+
+    if (room.phase === 'BIDDING' && isBotTurn) {
+      const bKey = `${room.handNumber}_bid_${normArr(room.bids).length}_${turnSeat}`;
+      if (botActionKeyRef.current !== bKey) {
+        botActionKeyRef.current = bKey;
+        clearTimeout(botTimerRef.current);
+        botTimerRef.current = setTimeout(() => {
+          botActionKeyRef.current = null;
+          const latest = roomDataRef.current;
+          if (latest && latest.phase === 'BIDDING' && latest.turn === turnSeat) {
+            submitBid(turnSeat, chooseBotBid(latest, turnSeat), targetRoomId);
+          }
+        }, 550);
+      }
+    } else if ((room.phase === 'PLAYING' || room.phase === 'DUMMY') && (isBotTurn || isDummyByBotDeclarer)) {
+      const humanDeclarerOnBotDummy =
+        room.contract?.dummy === turnSeat && !room.seats?.[room.contract.declarer]?.isBot;
+      if (humanDeclarerOnBotDummy) return;
+
+      const trickLen = normArr(room.currentTrick).length;
+      const playedCount = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+      const cKey = `${room.handNumber}_play_${playedCount}_${trickLen}_${turnSeat}`;
+      if (botActionKeyRef.current !== cKey) {
+        botActionKeyRef.current = cKey;
+        clearTimeout(botTimerRef.current);
+        botTimerRef.current = setTimeout(() => {
+          botActionKeyRef.current = null;
+          const latest = roomDataRef.current;
+          if (latest && (latest.phase === 'PLAYING' || latest.phase === 'DUMMY') && latest.turn === turnSeat) {
+            const card = chooseBotCard(latest, turnSeat);
+            if (card) submitPlayCard(turnSeat, card, targetRoomId);
+          }
+        }, 650);
+      }
+    }
+  }, [dealNewHand, resolveCompletedTrick, submitBid, submitPlayCard]);
+
+  const subscribeToRoom = useCallback((targetRoomId, uid) => {
+    cleanupRoomListeners();
+    setRoomId(targetRoomId);
+    setView('GAME');
+
+    const pRef = ref(db, `rooms/${targetRoomId}/presence/${uid}`);
+    presenceDbRef.current = pRef;
+    set(pRef, { online: true, updatedAt: serverTimestamp() });
+    onDisconnect(pRef).remove();
+
+    roomUnsubRef.current = onValue(ref(db, `rooms/${targetRoomId}`), (snapshot) => {
+      if (!snapshot.exists()) {
+        onToast?.('Room no longer exists');
+        setView('LOBBY');
+        setRoomData(null);
+        return;
+      }
+      const val = snapshot.val();
+      setRoomData(val);
+      handleHostAutomation(targetRoomId, val, uid);
+    });
+  }, [cleanupRoomListeners, handleHostAutomation, onToast]);
+
+  const createRoom = useCallback(async () => {
+    if (!myUid) {
+      onToast?.('Connecting to server...');
+      return;
+    }
+    const cleanName = playerName.trim() || 'Host';
+    setPlayerName(cleanName);
+    localStorage.setItem(STORAGE_NAME_KEY, cleanName);
+
+    let newRoomId = generateRoomCode();
+    for (let i = 0; i < 5; i++) {
+      const snap = await get(ref(db, `rooms/${newRoomId}`));
+      if (!snap.exists()) break;
+      newRoomId = generateRoomCode();
+    }
+
+    const initialRoom = {
+      hostUid: myUid,
+      phase: 'WAITING',
+      handNumber: 0,
+      dealer: 'W',
+      vulnerability: 'None',
+      turn: 'N',
+      seats: {
+        N: { uid: myUid, name: cleanName, isBot: false },
+        E: null,
+        S: null,
+        W: null
+      },
+      hands: { N: [], E: [], S: [], W: [] },
+      bids: [],
+      contract: null,
+      dummyRevealed: false,
+      currentTrick: [],
+      tricksWon: { NS: 0, EW: 0 },
+      scores: { NS: 0, EW: 0 },
+      lastHandSummary: null,
+      logs: [`${cleanName} created table ${newRoomId}.`]
+    };
+
+    await set(ref(db, `rooms/${newRoomId}`), initialRoom);
+    window.history.replaceState(null, '', `?room=${newRoomId}`);
+    setRoomCodeInput(newRoomId);
+    subscribeToRoom(newRoomId, myUid);
+    onToast?.(`Room ${newRoomId} created!`);
+  }, [myUid, onToast, playerName, subscribeToRoom]);
+
+  const joinRoom = useCallback(async (overrideCode, uidOverride, nameOverride) => {
+    const uid = uidOverride || myUid;
+    if (!uid) {
+      onToast?.('Connecting to server...');
+      return;
+    }
+    const cleanRoom = normalizeRoomCode(overrideCode ?? roomCodeInput);
+    if (!cleanRoom) {
+      onToast?.('Enter a valid room code');
+      return;
+    }
+    const cleanName = (nameOverride ?? playerName).trim();
+    if (!cleanName) {
+      onToast?.('Please enter your display name first');
+      return;
+    }
+    localStorage.setItem(STORAGE_NAME_KEY, cleanName);
+
+    const roomRef = ref(db, `rooms/${cleanRoom}`);
+    const snap = await get(roomRef);
+    if (!snap.exists()) {
+      onToast?.(`Room ${cleanRoom} not found`);
+      return;
+    }
+
+    let joinError = null;
+    let assignedSeat = null;
+
+    await runTransaction(roomRef, (room) => {
+      if (!room) {
+        joinError = 'Room not found';
+        return room;
+      }
+      room.seats = room.seats || {};
+      const existingSeat = findMySeat(room.seats, uid);
+      if (existingSeat) {
+        room.seats[existingSeat].name = cleanName;
+        assignedSeat = existingSeat;
+        return room;
+      }
+
+      let openSeat = SEATS.find(s => !room.seats[s] || !room.seats[s].uid);
+      if (!openSeat && room.phase === 'WAITING') {
+        openSeat = SEATS.find(s => room.seats[s]?.isBot);
+      }
+
+      if (!openSeat) {
+        joinError = 'Table is full (4/4 players seated)';
+        return;
+      }
+
+      room.seats[openSeat] = { uid, name: cleanName, isBot: false };
+      room.logs = appendLog(room.logs, `${cleanName} joined seat ${openSeat}.`);
+      assignedSeat = openSeat;
+      return room;
+    });
+
+    if (joinError) {
+      onToast?.(joinError);
+      return;
+    }
+
+    window.history.replaceState(null, '', `?room=${cleanRoom}`);
+    setRoomCodeInput(cleanRoom);
+    subscribeToRoom(cleanRoom, uid);
+    onToast?.(`Joined ${cleanRoom} at seat ${assignedSeat}`);
+  }, [myUid, onToast, playerName, roomCodeInput, subscribeToRoom]);
+
+  const swapSeats = useCallback(async (visualSeatA, visualSeatB) => {
+    const activeRoom = roomDataRef.current;
+    if (!roomId || !activeRoom || activeRoom.phase !== 'WAITING') return;
+    const mySeat = findMySeat(activeRoom.seats, myUid) || 'S';
+    const seatA = visualToCanonical(visualSeatA, mySeat);
+    const seatB = visualToCanonical(visualSeatB, mySeat);
+    if (!seatA || !seatB || seatA === seatB) return;
+
+    await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+      if (!room || room.phase !== 'WAITING') return room;
+      room.seats = room.seats || {};
+      const a = room.seats[seatA] || null;
+      const b = room.seats[seatB] || null;
+      room.seats[seatA] = b;
+      room.seats[seatB] = a;
+      room.logs = appendLog(room.logs, `Swapped ${seatA} (${a?.name || 'Empty'}) ↔ ${seatB} (${b?.name || 'Empty'}).`);
+      return room;
+    });
+  }, [myUid, roomId]);
+
+  const fillWithBots = useCallback(async () => {
+    const activeRoom = roomDataRef.current;
+    if (!roomId || !activeRoom) return;
+    if (activeRoom.hostUid !== myUid) {
+      onToast?.('Only the table host can add bots');
+      return;
+    }
+    if (activeRoom.phase !== 'WAITING') return;
+
+    await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+      if (!room || room.phase !== 'WAITING') return room;
+      room.seats = room.seats || {};
+      let added = 0;
+      for (const s of SEATS) {
+        if (!room.seats[s] || !room.seats[s].uid) {
+          room.seats[s] = { uid: `bot_${s}`, name: BOT_NAMES[s], isBot: true };
+          added++;
+        }
+      }
+      if (added > 0) {
+        room.logs = appendLog(room.logs, `Host filled ${added} open seat(s) with AI bots.`);
+      }
+      return room;
+    });
+  }, [myUid, onToast, roomId]);
+
+  const setPhaseWaiting = useCallback(async () => {
+    if (!roomId) return;
+    await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+      if (!room) return room;
+      room.phase = 'WAITING';
+      room.contract = null;
+      room.dummyRevealed = false;
+      room.currentTrick = [];
+      room.turn = null;
+      room.logs = appendLog(room.logs, 'Returned to table seats for partner swap.');
+      return room;
+    });
+  }, [roomId]);
+
+  const handleLocalBid = useCallback((bid) => {
+    const mySeat = findMySeat(roomDataRef.current?.seats, myUid);
+    if (!mySeat) return;
+    submitBid(mySeat, bid);
+  }, [myUid, submitBid]);
+
+  const handleLocalPlayCard = useCallback((visualSeat, card) => {
+    const mySeat = findMySeat(roomDataRef.current?.seats, myUid);
+    if (!mySeat) return;
+    const canonicalSeat = visualToCanonical(visualSeat, mySeat);
+    submitPlayCard(canonicalSeat, card);
+  }, [myUid, submitPlayCard]);
+
+  const joinRoomRef = useRef(joinRoom);
+  joinRoomRef.current = joinRoom;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (!user) return;
+      setMyUid(user.uid);
+
+      const savedName = (localStorage.getItem(STORAGE_NAME_KEY) || '').trim();
+      const incoming = getRoomParam();
+      if (incoming && !autoJoinAttemptedRef.current) {
+        autoJoinAttemptedRef.current = true;
+        const normalized = normalizeRoomCode(incoming);
+        setRoomCodeInput(normalized);
+        if (savedName) {
+          await joinRoomRef.current(normalized, user.uid, savedName);
+        }
+      }
+    });
+
+    ensureAnonymousSignIn().catch((err) => {
+      console.error('Anonymous sign-in failed:', err);
+      if (err?.code === 'auth/configuration-not-found' || err?.code === 'auth/operation-not-allowed') {
+        onToastRef.current?.('Enable Authentication → Anonymous sign-in in Firebase Console');
+      } else {
+        onToastRef.current?.(`Firebase Auth failed (${err?.code || 'unknown'})`);
+      }
+    });
+
+    return () => {
+      unsub();
+      cleanupRoomListeners();
+    };
+  }, [cleanupRoomListeners]);
+
+  const viewState = useMemo(() => {
+    if (!roomData) return null;
+    const seats = roomData.seats || {};
+    const mySeat = findMySeat(seats, myUid);
+    const perspectiveSeat = mySeat || 'S';
+    const isSpectator = !mySeat;
+    const voiceStates = roomData.voiceStates || {};
+
+    const rotatedSeats = {};
+    const rotatedHands = {};
+    SEATS.forEach(vSeat => {
+      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+      const sInfo = seats[cSeat] || null;
+      if (sInfo) {
+        const vs = sInfo.uid ? voiceStates[sInfo.uid] : null;
+        const voiceStatus = sInfo.isBot ? 'off' : vs?.connected ? (vs.muted ? 'muted' : 'live') : 'off';
+        rotatedSeats[vSeat] = { ...sInfo, voice: voiceStatus };
+      } else {
+        rotatedSeats[vSeat] = null;
+      }
+      rotatedHands[vSeat] = normArr(roomData.hands?.[cSeat]);
+    });
+
+    const rawContract = roomData.contract || null;
+    const rotatedContract = rawContract
+      ? {
+          ...rawContract,
+          declarer: canonicalToVisual(rawContract.declarer, perspectiveSeat),
+          dummy: canonicalToVisual(rawContract.dummy, perspectiveSeat)
+        }
+      : null;
+
+    const rotatedTrick = normArr(roomData.currentTrick).map(t => ({
+      seat: canonicalToVisual(t.seat, perspectiveSeat),
+      card: t.card
+    }));
+
+    const flipTeams = partnershipOf(perspectiveSeat) === 'EW';
+    const rawTricks = roomData.tricksWon || { NS: 0, EW: 0 };
+    const rotatedTricks = flipTeams
+      ? { NS: rawTricks.EW || 0, EW: rawTricks.NS || 0 }
+      : { NS: rawTricks.NS || 0, EW: rawTricks.EW || 0 };
+
+    const rawScores = roomData.scores || { NS: 0, EW: 0 };
+    const rotatedScores = flipTeams
+      ? { NS: rawScores.EW || 0, EW: rawScores.NS || 0 }
+      : { NS: rawScores.NS || 0, EW: rawScores.EW || 0 };
+
+    let rotatedVuln = roomData.vulnerability || 'None';
+    if (flipTeams) {
+      if (rotatedVuln === 'NS') rotatedVuln = 'EW';
+      else if (rotatedVuln === 'EW') rotatedVuln = 'NS';
+    }
+
+    const auction = analyzeBidding(roomData.bids);
+    const rotatedLastBids = {};
+    SEATS.forEach(vSeat => {
+      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+      rotatedLastBids[vSeat] = auction.lastBySeat[cSeat] || '—';
+    });
+
+    const rotatedTurn = canonicalToVisual(roomData.turn, perspectiveSeat);
+    const canDouble =
+      !isSpectator &&
+      roomData.phase === 'BIDDING' &&
+      roomData.turn === mySeat &&
+      isBidLegal({ type: 'DOUBLE' }, mySeat, auction);
+    const canRedouble =
+      !isSpectator &&
+      roomData.phase === 'BIDDING' &&
+      roomData.turn === mySeat &&
+      isBidLegal({ type: 'REDOUBLE' }, mySeat, auction);
+
+    let turnBannerText = '';
+    if (roomData.phase === 'PLAYING' || roomData.phase === 'DUMMY') {
+      if (rotatedTrick.length === 4) {
+        turnBannerText = 'Trick complete...';
+      } else {
+        const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
+        const leadSuit = rotatedTrick[0]?.card?.suit;
+        const isDummyTurn = rotatedContract && rotatedTurn === rotatedContract.dummy;
+        const actorLabel = isDummyTurn ? `${turnName} (Dummy)` : turnName;
+        const isYouActing =
+          !isSpectator &&
+          ((rotatedTurn === 'S' && rotatedContract?.dummy !== 'S') ||
+            (isDummyTurn && rotatedContract?.declarer === 'S'));
+        const prefix = isYouActing ? 'Your Turn' : `Turn: ${actorLabel}`;
+        turnBannerText = leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead any card`;
+      }
+    }
+
+    return {
+      roomCode: roomId,
+      phase: roomData.phase || 'WAITING',
+      isSpectator,
+      dealer: canonicalToVisual(roomData.dealer || 'N', perspectiveSeat),
+      vulnerability: rotatedVuln,
+      turn: rotatedTurn,
+      dummyRevealed: Boolean(roomData.dummyRevealed),
+      seats: rotatedSeats,
+      contract: rotatedContract,
+      hands: rotatedHands,
+      currentTrick: rotatedTrick,
+      tricksWon: rotatedTricks,
+      scores: rotatedScores,
+      lastBidIndex: auction.highestIdx,
+      lastBidsBySeat: rotatedLastBids,
+      canDouble,
+      canRedouble,
+      turnBannerText,
+      lastHandSummary: roomData.lastHandSummary || null,
+      logs: normArr(roomData.logs),
+      voiceStates
+    };
+  }, [myUid, roomData, roomId]);
+
+  return {
+    myUid,
+    roomId,
+    view,
+    viewState,
+    playerName,
+    setPlayerName,
+    roomCodeInput,
+    setRoomCodeInput,
+    createRoom,
+    joinRoom,
+    swapSeats,
+    fillWithBots,
+    dealNewHand,
+    setPhaseWaiting,
+    handleLocalBid,
+    handleLocalPlayCard
+  };
+}
