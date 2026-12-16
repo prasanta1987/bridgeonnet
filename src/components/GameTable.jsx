@@ -256,7 +256,7 @@ export default function GameTable({
           </div>
 
           {/* MIDDLE ROW: WEST + CENTER + EAST */}
-          <div className="flex-1 min-h-0 grid grid-cols-12 items-center gap-0.5 sm:gap-2 relative">
+          <div className="flex-1 min-h-0 grid grid-cols-12 items-center gap-0.5 sm:gap-2 relative my-0.5">
             {/* WEST SEAT */}
             <div className="col-span-2 sm:col-span-2 flex flex-col items-center justify-center z-20 min-h-0">
               <SeatBadge
@@ -337,45 +337,45 @@ export default function GameTable({
                 </div>
               )}
             </div>
-          </div>
 
-          {/* CENTER MODALS (Seats / Bidding / Summary) — Full readable width across Mobile, Tablet, and PC */}
-          {isCenterModalPhase && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center p-2 pointer-events-none">
-              <div className="w-full max-w-[340px] sm:max-w-md max-h-[82%] overflow-y-auto pointer-events-auto">
-                {phase === 'WAITING' && (
-                  <WaitingSeatsModal
-                    seats={seats}
-                    onSwapSeats={onSwapSeats}
-                    onFillBots={onFillBots}
-                    onStartGame={onStartGame}
-                  />
-                )}
+            {/* CENTER MODALS (Seats / Bidding / Summary) — Bounded strictly inside middle row so N & S hands remain 100% visible */}
+            {isCenterModalPhase && (
+              <div className="absolute inset-0 z-30 flex items-center justify-center px-1 sm:px-2 pointer-events-none">
+                <div className="w-full max-w-[330px] sm:max-w-md max-h-full overflow-y-auto pointer-events-auto">
+                  {phase === 'WAITING' && (
+                    <WaitingSeatsModal
+                      seats={seats}
+                      onSwapSeats={onSwapSeats}
+                      onFillBots={onFillBots}
+                      onStartGame={onStartGame}
+                    />
+                  )}
 
-                {phase === 'BIDDING' && (
-                  <BiddingBox
-                    turn={turn}
-                    seats={seats}
-                    isSpectator={isSpectator}
-                    lastBidIndex={lastBidIndex}
-                    lastBidsBySeat={lastBidsBySeat}
-                    canDouble={canDouble}
-                    canRedouble={canRedouble}
-                    onBid={onBid}
-                  />
-                )}
+                  {phase === 'BIDDING' && (
+                    <BiddingBox
+                      turn={turn}
+                      seats={seats}
+                      isSpectator={isSpectator}
+                      lastBidIndex={lastBidIndex}
+                      lastBidsBySeat={lastBidsBySeat}
+                      canDouble={canDouble}
+                      canRedouble={canRedouble}
+                      onBid={onBid}
+                    />
+                  )}
 
-                {phase === 'SUMMARY' && (
-                  <SummaryModal
-                    summary={lastHandSummary}
-                    scores={scores}
-                    onSwapSeatsPhase={onSummarySwap}
-                    onNextHand={onNextHand}
-                  />
-                )}
+                  {phase === 'SUMMARY' && (
+                    <SummaryModal
+                      summary={lastHandSummary}
+                      scores={scores}
+                      onSwapSeatsPhase={onSummarySwap}
+                      onNextHand={onNextHand}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* SOUTH SEAT */}
           <div className="flex flex-col items-center flex-shrink-0 z-20 w-full">
