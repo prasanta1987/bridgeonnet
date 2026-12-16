@@ -7,14 +7,14 @@ export default function PlayingCard({
   playable = false,
   isSouth = false,
   small = false,
-  sideFace = null, // 'W' | 'E' | null — horizontal edge-stacked Dummy card
+  sideFace = null, // 'W' | 'E' | null — sideways edge-stacked Dummy card
   selected = false,
   canClick = false,
   onClick,
   style
 }) {
   const sizeCls = sideFace
-    ? 'w-14 sm:w-20 rounded-md'
+    ? 'w-[46px] sm:w-[56px]'
     : small
       ? 'w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem]'
       : isSouth
@@ -29,19 +29,42 @@ export default function PlayingCard({
   const interactiveCls = playable ? 'playable' : canClick ? 'unplayable' : '';
 
   if (sideFace) {
-    const sideDirCls = sideFace === 'W' ? 'classic-card-side-left' : 'classic-card-side-right';
+    const isWest = sideFace === 'W';
+    const sideDirCls = isWest
+      ? 'classic-card-side-left rounded-l-none rounded-r-[3px] border-l-0'
+      : 'classic-card-side-right rounded-r-none rounded-l-[3px] border-r-0';
+    const rotCls = isWest ? 'rotate-90' : '-rotate-90';
+
     return (
       <div
         style={style}
         onClick={playable && onClick ? () => onClick(card) : undefined}
-        className={`classic-card ${sideDirCls} ${sizeCls} flex-shrink-0 flex items-start justify-between px-1.5 sm:px-2 pt-0.5 sm:pt-1 select-none ${interactiveCls} ${
+        className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls} ${
           selected ? 'selected-lift' : ''
         }`}
       >
-        <span className={`text-[14px] sm:text-base font-black tracking-tighter leading-none ${colorCls}`}>
-          {card.rank}
-        </span>
-        <span className={`text-[14px] sm:text-base leading-none ${colorCls}`}>{SUIT_SYMBOLS[card.suit]}</span>
+        {/* Top visible strip: large balanced Suit + Rank rotated sideways */}
+        <div
+          className={`flex items-center ${
+            isWest ? 'flex-row pl-1 pr-1' : 'flex-row-reverse pr-1 pl-1'
+          } justify-between h-[26px] sm:h-[30px] leading-none ${colorCls}`}
+        >
+          <span className={`inline-block ${rotCls} text-[19px] sm:text-[22px] leading-none`}>
+            {SUIT_SYMBOLS[card.suit]}
+          </span>
+          <span className={`inline-block ${rotCls} text-[17px] sm:text-[19px] font-bold leading-none`}>
+            {card.rank}
+          </span>
+        </div>
+
+        {/* Bottom-card center Suit pip peeking cleanly */}
+        <div
+          className={`absolute -bottom-1.5 ${
+            isWest ? '-left-1' : '-right-1'
+          } ${rotCls} text-[28px] sm:text-[34px] opacity-90 pointer-events-none leading-none ${colorCls}`}
+        >
+          {SUIT_SYMBOLS[card.suit]}
+        </div>
       </div>
     );
   }
