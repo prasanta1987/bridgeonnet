@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import GameTable from './components/GameTable';
 import LobbyView from './components/LobbyView';
 import Sidebar from './components/Sidebar';
@@ -9,6 +9,7 @@ import { registerServiceWorker } from './pwa/registerSW';
 export default function App() {
   const [toasts, setToasts] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -35,6 +36,7 @@ export default function App() {
     fillWithBots,
     dealNewHand,
     setPhaseWaiting,
+    leaveRoom,
     handleLocalBid,
     handleLocalPlayCard,
     getHint
@@ -46,7 +48,8 @@ export default function App() {
     isMuted,
     speakingByUid,
     toggleVoice,
-    toggleMute
+    toggleMute,
+    leaveVoice
   } = useWebRTCVoice({
     roomId: view === 'GAME' ? roomId : '',
     myUid,
@@ -129,6 +132,52 @@ export default function App() {
       return;
     }
     showToast('Finish this hand or use ⇄ Seats after hand summary');
+  };
+
+  const drawerOpenRef = useRef(drawerOpen);
+  drawerOpenRef.current = drawerOpen;
+
+  // Prevent accidental Back button / tab close while inside an active room
+  useEffect(() => {
+    if (view !== 'GAME') {
+      setLeaveConfirmOpen(false);
+      return undefined;
+    }
+
+    const pushGuardState = () => {
+      window.history.pushState({ bridgeGuard: true, roomId }, '', window.location.href);
+    };
+    pushGuardState();
+
+    const onPopState = () => {
+      if (drawerOpenRef.current) {
+        setDrawerOpen(false);
+        pushGuardState();
+        return;
+      }
+      pushGuardState();
+      setLeaveConfirmOpen(true);
+    };
+
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('beforeunload', onBeforeUnload);
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [view, roomId]);
+
+  const handleConfirmLeave = async () => {
+    setLeaveConfirmOpen(false);
+    await leaveVoice();
+    leaveRoom();
+    showToast('Left table');
   };
 
   return (
@@ -286,6 +335,34 @@ export default function App() {
             logs={viewState.logs}
           />
         </>
+      )}
+
+      {/* Accidental Back-Button Confirmation Modal */}
+      {leaveConfirmOpen && (
+        <div id="leave-confirm-modal" className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="wood-panel w-full max-w-xs rounded-2xl p-4 text-center">
+            <div className="text-xs font-black uppercase tracking-wider text-amber-300 mb-1">Leave Table?</div>
+            <p className="text-xs text-stone-200 mb-4">
+              You are currently in room <span className="font-mono font-black text-amber-300">{roomId}</span>. Do you want to exit to the lobby?
+            </p>
+            <div className="flex gap-2">
+              <button
+                id="btn-stay-in-game"
+                onClick={() => setLeaveConfirmOpen(false)}
+                className="glossy-green-btn flex-1 py-2 rounded-xl text-xs font-black uppercase"
+              >
+                Stay
+              </button>
+              <button
+                id="btn-confirm-leave"
+                onClick={handleConfirmLeave}
+                className="flex-1 py-2 rounded-xl bg-gradient-to-b from-rose-600 to-rose-800 hover:from-rose-500 hover:to-rose-700 border border-rose-400/60 text-white text-xs font-black uppercase shadow transition"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

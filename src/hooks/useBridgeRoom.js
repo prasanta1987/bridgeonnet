@@ -583,6 +583,14 @@ export function useBridgeRoom(onToast) {
     });
   }, [roomId]);
 
+  const leaveRoom = useCallback(() => {
+    cleanupRoomListeners();
+    setRoomData(null);
+    setRoomId('');
+    setView('LOBBY');
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [cleanupRoomListeners]);
+
   const handleLocalBid = useCallback((bid) => {
     const mySeat = findMySeat(roomDataRef.current?.seats, myUid);
     if (!mySeat) return;
@@ -821,6 +829,7 @@ export function useBridgeRoom(onToast) {
     fillWithBots,
     dealNewHand,
     setPhaseWaiting,
+    leaveRoom,
     handleLocalBid,
     handleLocalPlayCard,
     getHint

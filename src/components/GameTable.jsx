@@ -195,68 +195,57 @@ export default function GameTable({
       }}
       className="flex-1 flex flex-col justify-between relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto"
     >
-      {/* NORTH HAND & SEAT BADGE + CONTRACT DETAILS (Top) */}
+      {/* NORTH HAND & SEAT BADGE + CENTERED CONTRACT PILL (Top) */}
       <div className="flex flex-col items-center z-20 pt-0.5 flex-shrink-0 px-1 w-full">
         {phase !== 'WAITING' && (
           <div id="hand-container-N" className="flex justify-center items-center h-[58px] sm:h-[72px] lg:h-[80px] w-full">
             {renderHand('N')}
           </div>
         )}
-        <div className="w-full grid grid-cols-3 items-center px-1 sm:px-3 mt-0.5">
-          {/* Left: Vulnerability */}
-          <div className="justify-self-start">
-            <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow">
-              Vuln: <strong id="hud-vuln" className="text-rose-300">{vulnerability || 'None'}</strong>
-            </div>
-          </div>
-
-          {/* Center: North Seat Badge */}
-          <div className="justify-self-center">
-            <div
-              id="seat-badge-N"
-              className={`flex items-center gap-1.5 bg-black/55 border rounded-full px-2.5 py-0.5 shadow transition ${
-                activeTurn('N') ? 'border-amber-400 gold-glow' : 'border-white/20'
-              } ${isSpeakingSeat('N') ? 'speaking-ring' : ''}`}
-            >
-              <span id="voice-ind-N" className={`w-2 h-2 rounded-full ${voiceDotColor(seats?.N)}`} />
-              <span className="text-[10px] font-black text-amber-300">N</span>
-              <span id="seat-name-N" className="text-[11px] font-bold text-white truncate max-w-[70px] sm:max-w-[110px]">
-                {seats?.N?.name || 'Empty'}
+        <div className="mt-1.5 sm:mt-2 flex flex-col items-center gap-1">
+          <div
+            id="seat-badge-N"
+            className={`flex items-center gap-1.5 bg-black/55 border rounded-full px-2.5 py-0.5 shadow transition ${
+              activeTurn('N') ? 'border-amber-400 gold-glow' : 'border-white/20'
+            } ${isSpeakingSeat('N') ? 'speaking-ring' : ''}`}
+          >
+            <span id="voice-ind-N" className={`w-2 h-2 rounded-full ${voiceDotColor(seats?.N)}`} />
+            <span className="text-[10px] font-black text-amber-300">N</span>
+            <span id="seat-name-N" className="text-[11px] font-bold text-white truncate max-w-[84px] sm:max-w-[120px]">
+              {seats?.N?.name || 'Empty'}
+            </span>
+            {contract?.declarer === 'N' && (
+              <span id="seat-role-N" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
+                DECL
               </span>
-              {contract?.declarer === 'N' && (
-                <span id="seat-role-N" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
-                  DECL
-                </span>
-              )}
-              {contract?.dummy === 'N' && (
-                <span id="seat-role-N" className="text-[9px] px-1 rounded bg-emerald-600 text-white font-extrabold">
-                  DUMMY
-                </span>
-              )}
-            </div>
+            )}
+            {contract?.dummy === 'N' && (
+              <span id="seat-role-N" className="text-[9px] px-1 rounded bg-emerald-600 text-white font-extrabold">
+                DUMMY
+              </span>
+            )}
           </div>
 
-          {/* Right: Contract Winner Details (matches reference image) */}
-          <div className="justify-self-end flex flex-col items-center leading-tight">
-            <span className="text-[10px] sm:text-xs font-extrabold text-white/95 drop-shadow">Contract</span>
+          {phase !== 'WAITING' && (
             <div
               id="hud-contract"
-              className="mt-0.5 px-2.5 sm:px-3 py-0.5 rounded-full bg-black/50 border border-white/15 text-[11px] sm:text-xs font-black text-white shadow flex items-center gap-1 whitespace-nowrap"
+              className="px-2.5 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] sm:text-[11px] font-black text-white shadow flex items-center gap-1 whitespace-nowrap"
             >
+              <span className="text-stone-300 font-bold">Contract:</span>
               {contract ? (
                 <>
                   <span>{contract.level}</span>
-                  <span className={contractSuitColor}>{SUIT_SYMBOLS[contract.denom]}</span>
+                  <span className={`${contractSuitColor} text-[16px]`} >{SUIT_SYMBOLS[contract.denom]}</span>
                   {(contract.redoubled || contract.doubled) && (
                     <span className="text-amber-300">{contract.redoubled ? 'XX' : 'X'}</span>
                   )}
-                  <span className="text-stone-200">{contract.declarer}</span>
+                  <span className="text-amber-300">{contract.declarer}</span>
                 </>
               ) : (
-                <span className="text-amber-300">{phase === 'WAITING' ? 'Seats' : 'Bidding'}</span>
+                <span className="text-amber-300">Bidding</span>
               )}
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -458,11 +447,16 @@ export default function GameTable({
             </div>
           </div>
 
-          {/* Right: Dealer indicator */}
+          {/* Right: Vulnerability & Dealer stacked cleanly in free bottom-right space */}
           <div className="justify-self-end">
             {phase !== 'WAITING' && (
-              <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow">
-                Dealer: <strong id="hud-dealer" className="text-amber-300">{dealer || 'N'}</strong>
+              <div className="flex flex-col items-end gap-0.5">
+                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
+                  Vuln: <strong id="hud-vuln" className="text-rose-300">{vulnerability || 'None'}</strong>
+                </div>
+                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
+                  Dealer: <strong id="hud-dealer" className="text-amber-300">{dealer || 'N'}</strong>
+                </div>
               </div>
             )}
           </div>
