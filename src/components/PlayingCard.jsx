@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
 
 export default function PlayingCard({
@@ -13,6 +13,8 @@ export default function PlayingCard({
   onClick,
   style
 }) {
+  const lastPointerTypeRef = useRef(null);
+
   const sizeCls = sideFace
     ? 'w-[46px] sm:w-[56px]'
     : small
@@ -28,6 +30,23 @@ export default function PlayingCard({
   const colorCls = SUIT_COLORS[card.suit] || 'text-slate-950';
   const interactiveCls = playable ? 'playable' : canClick ? 'unplayable' : '';
 
+  const handlePointerDown = (e) => {
+    if (!playable) return;
+    lastPointerTypeRef.current = e.pointerType || null;
+  };
+
+  const handleClick = (e) => {
+    if (!playable || !onClick) return;
+    e.stopPropagation();
+    const ptr =
+      lastPointerTypeRef.current ||
+      e.nativeEvent?.pointerType ||
+      (window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse');
+    lastPointerTypeRef.current = null;
+    const isTouch = ptr === 'touch' || ptr === 'pen';
+    onClick(card, isTouch);
+  };
+
   if (sideFace) {
     const isWest = sideFace === 'W';
     const sideDirCls = isWest
@@ -38,7 +57,8 @@ export default function PlayingCard({
     return (
       <div
         style={style}
-        onClick={playable && onClick ? () => onClick(card) : undefined}
+        onPointerDown={playable ? handlePointerDown : undefined}
+        onClick={playable && onClick ? handleClick : undefined}
         className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls} ${
           selected ? 'selected-lift' : ''
         }`}
@@ -72,7 +92,8 @@ export default function PlayingCard({
   return (
     <div
       style={style}
-      onClick={playable && onClick ? () => onClick(card) : undefined}
+      onPointerDown={playable ? handlePointerDown : undefined}
+      onClick={playable && onClick ? handleClick : undefined}
       className={`classic-card ${sizeCls} flex-shrink-0 relative p-1 sm:p-1.5 select-none ${interactiveCls} ${
         selected ? 'selected-lift' : ''
       }`}

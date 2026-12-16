@@ -1,7 +1,42 @@
-export function registerServiceWorker({ onUpdateReady } = {}) {
+export function registerServiceWorker({ onUpdating } = {}) {
   if (!('serviceWorker' in navigator)) return () => {};
 
   let registrationRef = null;
+  let hadController = Boolean(navigator.serviceWorker.controller);
+  let refreshing = false;
+
+  const activateWaiting = (reg) => {
+    if (reg?.waiting && navigator.serviceWorker.controller) {
+      onUpdating?.();
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+  };
+
+  const checkForUpdate = () => {
+    if (registrationRef) {
+      registrationRef.update().catch(() => {});
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      checkForUpdate();
+    }
+  };
+
+  const onControllerChange = () => {
+    // Do not reload on first-ever SW claim; only reload when upgrading from a previous version
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   const register = async () => {
     try {
@@ -11,8 +46,11 @@ export function registerServiceWorker({ onUpdateReady } = {}) {
       });
       registrationRef = reg;
 
+      // Immediately check server for a newer sw.js
+      reg.update().catch(() => {});
+
       if (reg.waiting && navigator.serviceWorker.controller) {
-        onUpdateReady?.(reg);
+        activateWaiting(reg);
       }
 
       reg.addEventListener('updatefound', () => {
@@ -20,30 +58,18 @@ export function registerServiceWorker({ onUpdateReady } = {}) {
         if (!installing) return;
         installing.addEventListener('statechange', () => {
           if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-            onUpdateReady?.(reg);
+            activateWaiting(reg);
           }
         });
       });
 
-      // Periodically check for SW updates in the background
-      const interval = setInterval(() => {
-        reg.update().catch(() => {});
-      }, 30 * 60 * 1000);
-
+      const interval = setInterval(checkForUpdate, 5 * 60 * 1000);
       return () => clearInterval(interval);
     } catch (err) {
       console.warn('Service worker registration failed:', err);
       return () => {};
     }
   };
-
-  let refreshing = false;
-  const onControllerChange = () => {
-    if (refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  };
-  navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
   let cleanupInterval = () => {};
   if (document.readyState === 'complete') {
@@ -65,7 +91,7 @@ export function registerServiceWorker({ onUpdateReady } = {}) {
   return () => {
     cleanupInterval();
     navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-    void registrationRef;
+    document.removeEventListener('visibilitychange', onVisibilityChange);
   };
 }
 

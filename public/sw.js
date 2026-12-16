@@ -159,7 +159,7 @@ async function staleWhileRevalidate(request, cacheName, maxAgeMs) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then(async (cache) => {
+    caches.open(SHELL_CACHE).then(async () => {
       await Promise.all(
         PRECACHE_SHELL.map(async (url) => {
           try {
@@ -172,7 +172,7 @@ self.addEventListener('install', (event) => {
           }
         })
       );
-      void cache;
+      await self.skipWaiting();
     })
   );
 });

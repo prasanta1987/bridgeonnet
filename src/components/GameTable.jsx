@@ -69,9 +69,9 @@ export default function GameTable({
   const voiceDotColor = (info) =>
     info?.voice === 'live' ? 'bg-emerald-400' : info?.voice === 'muted' ? 'bg-rose-500' : 'bg-stone-500';
 
-  const handleCardPress = (seat, card) => {
+  const handleCardPress = (seat, card, isTouch = false) => {
     const key = `${seat}-${card.suit}-${card.rank}`;
-    if (vw < 640 && selectedCardKey !== key) {
+    if (isTouch && selectedCardKey !== key) {
       setSelectedCardKey(key);
       return;
     }
@@ -132,7 +132,7 @@ export default function GameTable({
             sideFace={seat}
             selected={selectedCardKey === key}
             canClick={canPlay}
-            onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
+            onClick={canPlay ? (c, isTouch) => handleCardPress(seat, c, isTouch) : undefined}
             style={{
               height: `${sideCardH}px`,
               marginTop: idx > 0 ? `${sideOverlap}px` : undefined,
@@ -162,7 +162,7 @@ export default function GameTable({
           small={!isSouth}
           selected={selectedCardKey === key}
           canClick={canPlay}
-          onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
+          onClick={canPlay ? (c, isTouch) => handleCardPress(seat, c, isTouch) : undefined}
           style={{ marginLeft: idx > 0 ? `${overlap}px` : undefined, zIndex: idx + 1 }}
         />
       );
@@ -190,6 +190,9 @@ export default function GameTable({
     <main
       id="game-view"
       data-phase={phase}
+      onClick={() => {
+        if (selectedCardKey) setSelectedCardKey(null);
+      }}
       className="flex-1 flex flex-col justify-between relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto"
     >
       {/* NORTH HAND & SEAT BADGE + CONTRACT DETAILS (Top) */}

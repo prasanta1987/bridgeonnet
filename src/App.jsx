@@ -4,14 +4,13 @@ import LobbyView from './components/LobbyView';
 import Sidebar from './components/Sidebar';
 import { useBridgeRoom } from './hooks/useBridgeRoom';
 import { useWebRTCVoice } from './hooks/useWebRTCVoice';
-import { applyServiceWorkerUpdate, registerServiceWorker } from './pwa/registerSW';
+import { registerServiceWorker } from './pwa/registerSW';
 
 export default function App() {
   const [toasts, setToasts] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [installPrompt, setInstallPrompt] = useState(null);
-  const [swWaitingReg, setSwWaitingReg] = useState(null);
 
   const showToast = useCallback((message) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -57,7 +56,7 @@ export default function App() {
 
   useEffect(() => {
     const cleanupSW = registerServiceWorker({
-      onUpdateReady: (reg) => setSwWaitingReg(reg)
+      onUpdating: () => showToast('Updating to new version...')
     });
 
     const onOnline = () => {
@@ -152,22 +151,12 @@ export default function App() {
       {/* Hidden container for remote WebRTC audio elements */}
       <div ref={audioPoolRef} id="webrtc-audio-pool" className="hidden" aria-hidden="true" />
 
-      {/* PWA Update / Offline Notification Strip */}
-      {(swWaitingReg || !isOnline) && (
+      {/* Offline Notification Strip */}
+      {!isOnline && (
         <div className="w-full bg-black/75 border-b border-amber-500/35 px-3 py-1 flex items-center justify-between text-[11px] z-40 flex-shrink-0">
-          <span className={!isOnline ? 'text-rose-300 font-bold' : 'text-amber-200 font-semibold'}>
-            {!isOnline
-              ? 'Offline — Live RTDB sync will resume when connection returns'
-              : 'A new version of Grand Slam Bridge is ready.'}
+          <span className="text-rose-300 font-bold">
+            Offline — Live RTDB sync will resume when connection returns
           </span>
-          {swWaitingReg && (
-            <button
-              onClick={() => applyServiceWorkerUpdate(swWaitingReg)}
-              className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition"
-            >
-              Update
-            </button>
-          )}
         </div>
       )}
 
