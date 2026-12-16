@@ -2,10 +2,10 @@ import React, { useRef, useState } from 'react';
 import { SEAT_NAMES } from '../engine/bridgeEngine';
 
 const WAITING_CARDS = [
-  { seat: 'N', title: 'NORTH (Partner)', style: 'bg-emerald-950/90 hover:bg-emerald-900 border-emerald-500/40', labelColor: 'text-emerald-400' },
-  { seat: 'S', title: 'SOUTH (You)', style: 'bg-emerald-950/90 hover:bg-emerald-900 border-emerald-500/40', labelColor: 'text-emerald-400' },
-  { seat: 'E', title: 'EAST (Team 2)', style: 'bg-amber-950/60 hover:bg-amber-900/70 border-amber-500/40', labelColor: 'text-amber-400' },
-  { seat: 'W', title: 'WEST (Team 2)', style: 'bg-amber-950/60 hover:bg-amber-900/70 border-amber-500/40', labelColor: 'text-amber-400' }
+  { seat: 'N', title: 'NORTH (Partner)', style: 'bg-emerald-950/90 border-emerald-500/45', labelColor: 'text-emerald-400' },
+  { seat: 'S', title: 'SOUTH (You)', style: 'bg-emerald-950/90 border-emerald-500/45', labelColor: 'text-emerald-400' },
+  { seat: 'E', title: 'EAST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' },
+  { seat: 'W', title: 'WEST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' }
 ];
 
 export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onStartGame }) {
@@ -28,29 +28,26 @@ export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onSt
   };
 
   return (
-    <div
-      id="stage-waiting"
-      className="w-full max-w-md bg-slate-950/92 border border-amber-500/40 rounded-2xl p-3 sm:p-4 text-center shadow-2xl backdrop-blur-md"
-    >
-      <div className="flex items-center justify-between gap-2 mb-0.5">
-        <h3 className="font-serif-display text-lg sm:text-xl font-bold text-amber-300">Table Seats</h3>
+    <div id="stage-waiting" className="wood-panel w-full max-w-[330px] rounded-2xl p-3 text-center mx-auto">
+      <div className="flex items-center justify-between mb-1 gap-1.5">
+        <h3 className="text-base font-black text-amber-300">Table Seats</h3>
         <span
           id="swap-helper-pill"
           className={
             selectedSeat
-              ? 'px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold animate-pulse'
-              : 'px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold'
+              ? 'px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black animate-pulse'
+              : 'px-2 py-0.5 rounded bg-emerald-900/90 border border-emerald-400/40 text-emerald-200 text-[9px] font-extrabold'
           }
         >
-          {selectedSeat ? `Now tap seat to swap with ${SEAT_NAMES[selectedSeat]}` : 'Tap or drag 2 seats to swap'}
+          {selectedSeat ? `Tap 2nd seat to swap with ${SEAT_NAMES[selectedSeat]}` : 'Tap 2 seats to swap'}
         </span>
       </div>
-      <p className="text-[11px] text-slate-300 mb-2.5 text-left">
-        Partnerships: <span className="text-emerald-300 font-semibold">N &amp; S</span> vs{' '}
-        <span className="text-amber-300 font-semibold">E &amp; W</span>
+      <p className="text-[10px] text-stone-300 mb-2 text-left">
+        Partners: <span className="text-emerald-300 font-bold">North &amp; South</span> vs{' '}
+        <span className="text-amber-300 font-bold">East &amp; West</span>
       </p>
 
-      <div className="grid grid-cols-2 gap-1.5 mb-3">
+      <div className="grid grid-cols-2 gap-1.5 mb-2.5">
         {WAITING_CARDS.map(({ seat, title, style, labelColor }) => {
           const isSelected = selectedSeat === seat;
           const isDragOver = dragOverSeat === seat;
@@ -86,19 +83,19 @@ export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onSt
                 draggedSeatRef.current = null;
                 setDragOverSeat(null);
               }}
-              className={`btn-take-seat p-2 rounded-xl border text-left transition relative ${style} ${
-                isSelected ? 'ring-2 ring-amber-400 scale-[1.02]' : isDragOver ? 'ring-2 ring-emerald-400' : ''
+              className={`btn-take-seat p-2 rounded-xl border text-left transition ${style} ${
+                isSelected ? 'ring-2 ring-amber-400 bg-amber-900/80' : isDragOver ? 'ring-2 ring-emerald-400' : ''
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className={`text-[10px] font-bold ${labelColor}`}>{title}</span>
+                <span className={`text-[9px] font-black ${labelColor}`}>{title}</span>
                 {isSelected && (
-                  <span className="seat-swap-tag text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-extrabold">
+                  <span className="seat-swap-tag text-[8px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                     SWAP
                   </span>
                 )}
               </div>
-              <div id={`lobby-seat-${seat}`} className="text-xs sm:text-sm font-semibold text-white truncate">
+              <div id={`lobby-seat-${seat}`} className="text-xs font-extrabold text-white truncate">
                 {seats?.[seat]?.name || 'Available'}
               </div>
             </button>
@@ -106,18 +103,18 @@ export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onSt
         })}
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-1.5">
+      <div className="flex gap-1.5">
         <button
           id="btn-fill-bots"
           onClick={onFillBots}
-          className="flex-1 py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-amber-200 transition"
+          className="flex-1 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-600 text-amber-200 text-[11px] font-extrabold transition"
         >
-          Fill with Bots
+          + Bots
         </button>
         <button
           id="btn-start-game"
           onClick={onStartGame}
-          className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs sm:text-sm shadow transition"
+          className="glossy-green-btn flex-1 py-2 rounded-xl text-xs font-black uppercase"
         >
           Deal Cards
         </button>

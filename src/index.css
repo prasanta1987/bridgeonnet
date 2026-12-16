@@ -2,34 +2,256 @@
 @tailwind components;
 @tailwind utilities;
 
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
 body {
+  margin: 0;
+  padding: 0;
+  height: 100dvh;
+  overflow: hidden;
   font-family: 'Inter', sans-serif;
-  background-color: #071912;
+  background-color: #0d4547;
   color: #f8fafc;
-  overflow-x: hidden;
   user-select: none;
 }
 
-.font-serif-display {
-  font-family: 'Playfair Display', serif;
+/* Deep Teal-Emerald Felt Table */
+.teal-felt {
+  background: radial-gradient(circle at 50% 48%, #155c5e 0%, #0e4749 62%, #083234 100%);
 }
 
-.felt-table {
-  background: radial-gradient(circle at center, #145338 0%, #0d3b27 65%, #072417 100%);
-  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.72), 0 12px 32px rgba(0, 0, 0, 0.65);
-  border: 4px solid #2c1a12;
-  outline: 1.5px solid #b48a3e;
+/* Classic Green Ornamental Card Back */
+.classic-card-back {
+  background: linear-gradient(145deg, #6b9e43 0%, #4d7c2b 55%, #3b631f 100%);
+  border: 2px solid #e7e5d8;
+  box-shadow: -2px 2px 6px rgba(0, 0, 0, 0.48), inset 0 0 0 2px #36591d;
+  border-radius: 7px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
-@media (min-width: 640px) {
-  .felt-table {
-    border-width: 8px;
-    outline-width: 2px;
+.classic-card-back::before {
+  content: '♣';
+  font-size: 16px;
+  color: rgba(186, 230, 253, 0.55);
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.classic-card-back::after {
+  content: 'BRIDGE';
+  font-size: 6px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: rgba(254, 240, 138, 0.72);
+  margin-top: 2px;
+}
+
+/* Horizontal Card Back for West & East Side Stacks */
+.classic-card-back-side {
+  background: linear-gradient(90deg, #6b9e43 0%, #4d7c2b 55%, #3b631f 100%);
+  border: 1.5px solid #e7e5d8;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 0 0 1.5px #36591d;
+  border-radius: 5px;
+  position: relative;
+}
+
+.classic-card-back-side::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(186, 230, 253, 0.35);
+  border-radius: 2px;
+}
+
+/* Crisp Playing Card with Large Top-Left Stacked Index */
+.classic-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f3f4f6 100%);
+  border: 1px solid #9ca3af;
+  box-shadow: -2px 2px 7px rgba(0, 0, 0, 0.5);
+  border-radius: 7px;
+  transition: transform 0.15s cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.classic-card.playable:hover,
+.classic-card.selected-lift {
+  transform: translateY(-12px);
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.65), 0 0 0 2px #facc15;
+  z-index: 45 !important;
+  cursor: pointer;
+}
+
+.classic-card-side-left.playable:hover,
+.classic-card-side-left.selected-lift {
+  transform: translateX(10px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.65), 0 0 0 2px #facc15;
+  z-index: 45 !important;
+  cursor: pointer;
+}
+
+.classic-card-side-right.playable:hover,
+.classic-card-side-right.selected-lift {
+  transform: translateX(-10px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.65), 0 0 0 2px #facc15;
+  z-index: 45 !important;
+  cursor: pointer;
+}
+
+.classic-card.unplayable {
+  filter: brightness(0.75);
+  cursor: not-allowed;
+}
+
+/* Wood-Trimmed Panels & Glossy Controls */
+.wood-panel {
+  background: linear-gradient(180deg, #3b2d22 0%, #271d16 100%);
+  border: 2px solid #8a6a43;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 232, 185, 0.25);
+}
+
+.bid-cell {
+  border-radius: 6px;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 2px 3px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+#stage-bidding {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Mobile Phones (<= 480px) */
+@media (max-width: 480px) {
+  #stage-bidding {
+    max-width: 292px;
+    gap: 4px;
+  }
+  #stage-bidding .bid-cell {
+    height: 28px;
+    font-size: 11px;
+  }
+  #stage-bidding .glossy-green-btn {
+    height: 30px;
+    font-size: 10px;
   }
 }
 
+/* Small Tablets & Large Phones (481px - 1024px) */
+@media (min-width: 481px) and (max-width: 1024px) {
+  #stage-bidding {
+    max-width: 310px;
+    gap: 5px;
+  }
+  #stage-bidding .bid-cell {
+    height: 30px;
+    font-size: 12px;
+  }
+  #stage-bidding .glossy-green-btn {
+    height: 32px;
+    font-size: 11px;
+  }
+}
+
+/* Laptops & Desktop Monitors (>= 1025px) */
+@media (min-width: 1025px) {
+  #stage-bidding {
+    max-width: 286px;
+    gap: 4px;
+  }
+  #stage-bidding .wood-panel {
+    padding: 4px 6px;
+  }
+  #stage-bidding .bid-cell {
+    height: 26px;
+    font-size: 11px;
+  }
+  #stage-bidding .glossy-green-btn {
+    height: 28px;
+    font-size: 10px;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-N {
+    height: 50px !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-N .classic-card-back {
+    width: 34px !important;
+    height: 46px !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-S {
+    height: 82px !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-S .classic-card {
+    height: 78px !important;
+  }
+  #bidding-you-badge {
+    display: none !important;
+  }
+}
+
+.bid-cell:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.bid-cell:disabled {
+  background: #4b5563 !important;
+  color: #9ca3af !important;
+  border-color: #374151 !important;
+  box-shadow: none;
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+.bid-clubs {
+  background: linear-gradient(180deg, #279ca8 0%, #19747e 100%);
+  color: #ffffff;
+}
+.bid-diamonds {
+  background: linear-gradient(180deg, #c26d2d 0%, #964e19 100%);
+  color: #ffffff;
+}
+.bid-hearts {
+  background: linear-gradient(180deg, #b93829 0%, #8a2217 100%);
+  color: #ffffff;
+}
+.bid-spades {
+  background: linear-gradient(180deg, #2679a8 0%, #19567a 100%);
+  color: #ffffff;
+}
+.bid-nt {
+  background: linear-gradient(180deg, #9b2fae 0%, #731d82 100%);
+  color: #ffffff;
+}
+
+.glossy-green-btn {
+  background: linear-gradient(180deg, #86cf28 0%, #5ca312 52%, #47850a 100%);
+  border: 1.5px solid #d9f99d;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.glossy-green-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.glossy-green-btn:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.7);
+  cursor: not-allowed;
+}
+
 .gold-glow {
-  box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.65);
 }
 
 .speaking-ring {
@@ -37,39 +259,19 @@ body {
 }
 
 @keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.8); }
-  70% { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.85); }
+  70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
 }
 
-.playing-card {
-  background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
-  border: 1px solid #cbd5e1;
-  box-shadow: -2px 3px 8px rgba(0, 0, 0, 0.45);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s ease, filter 0.16s ease;
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
 }
-
-.playing-card.playable:hover {
-  transform: translateY(-12px) scale(1.04);
-  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.6), 0 0 10px rgba(250, 204, 21, 0.65);
-  z-index: 40 !important;
-  cursor: pointer;
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.2);
 }
-
-.playing-card.unplayable {
-  filter: brightness(0.72) contrast(0.95);
-  cursor: not-allowed;
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.45);
+  border-radius: 9999px;
 }
-
-.card-back {
-  background-color: #1e293b;
-  background-image: radial-gradient(#d4af37 1px, transparent 1px), radial-gradient(#d4af37 1px, #1e293b 1px);
-  background-size: 11px 11px;
-  background-position: 0 0, 5.5px 5.5px;
-  border: 1.5px solid #f8fafc;
-  box-shadow: -1px 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
-::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.4); border-radius: 9999px; }

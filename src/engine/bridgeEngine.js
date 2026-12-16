@@ -5,11 +5,11 @@ export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K
 export const BID_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
 export const SUIT_SYMBOLS = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'NT' };
 export const SUIT_COLORS = {
-  C: 'text-slate-900',
-  D: 'text-rose-600',
-  H: 'text-rose-600',
-  S: 'text-slate-900',
-  NT: 'text-amber-600'
+  C: 'text-slate-950',
+  D: 'text-red-600',
+  H: 'text-red-600',
+  S: 'text-slate-950',
+  NT: 'text-purple-700'
 };
 export const VULNS = ['None', 'NS', 'EW', 'Both'];
 export const BOT_NAMES = {
@@ -63,11 +63,11 @@ export function formatContractBadge(contract) {
 }
 
 export function normalizeRoomCode(raw) {
-  const cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
-  if (/^[A-Z0-9]{6}$/.test(cleaned)) {
-    return `${cleaned.slice(0, 3)}-${cleaned.slice(3)}`;
+  const alnum = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (alnum.length === 6) {
+    return `${alnum.slice(0, 3)}-${alnum.slice(3)}`;
   }
-  return cleaned;
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
 }
 
 export function generateRoomCode() {

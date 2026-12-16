@@ -8,7 +8,7 @@ import { applyServiceWorkerUpdate, registerServiceWorker } from './pwa/registerS
 
 export default function App() {
   const [toasts, setToasts] = useState([]);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [swWaitingReg, setSwWaitingReg] = useState(null);
@@ -18,7 +18,7 @@ export default function App() {
     setToasts((prev) => [...prev, { id, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2600);
+    }, 2200);
   }, []);
 
   const {
@@ -37,7 +37,8 @@ export default function App() {
     dealNewHand,
     setPhaseWaiting,
     handleLocalBid,
-    handleLocalPlayCard
+    handleLocalPlayCard,
+    getHint
   } = useBridgeRoom(showToast);
 
   const {
@@ -118,14 +119,30 @@ export default function App() {
     showToast(`Copied invite link: ?room=${code}`);
   };
 
+  const handleHeaderSeats = () => {
+    if (!viewState) return;
+    if (viewState.phase === 'WAITING') {
+      showToast('Tap any 2 seats to swap partners');
+      return;
+    }
+    if (viewState.phase === 'SUMMARY') {
+      setPhaseWaiting();
+      return;
+    }
+    showToast('Finish this hand or use ⇄ Seats after hand summary');
+  };
+
   return (
-    <div className="h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden">
-      {/* Toast Banner */}
-      <div id="toast-container" className="fixed top-2 right-2 z-50 flex flex-col gap-1.5 pointer-events-none max-w-xs">
+    <div className="h-[100dvh] flex flex-col justify-between overflow-hidden">
+      {/* Non-blocking Toast Banner */}
+      <div
+        id="toast-container"
+        className="fixed top-12 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1 pointer-events-none w-max max-w-[92vw]"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto px-3 py-1.5 rounded-lg bg-slate-900 border border-amber-400/50 text-amber-100 shadow-xl text-[11px] font-medium transition-opacity duration-300"
+            className="px-3 py-1 rounded-full bg-black/85 border border-amber-400/60 text-amber-200 shadow-xl text-[11px] font-bold transition-opacity duration-300"
           >
             {t.message}
           </div>
@@ -137,8 +154,8 @@ export default function App() {
 
       {/* PWA Update / Offline Notification Strip */}
       {(swWaitingReg || !isOnline) && (
-        <div className="w-full bg-slate-950 border-b border-amber-500/30 px-3 py-1 flex items-center justify-between text-[11px] z-40">
-          <span className={!isOnline ? 'text-rose-300 font-semibold' : 'text-amber-200 font-medium'}>
+        <div className="w-full bg-black/75 border-b border-amber-500/35 px-3 py-1 flex items-center justify-between text-[11px] z-40 flex-shrink-0">
+          <span className={!isOnline ? 'text-rose-300 font-bold' : 'text-amber-200 font-semibold'}>
             {!isOnline
               ? 'Offline — Live RTDB sync will resume when connection returns'
               : 'A new version of Grand Slam Bridge is ready.'}
@@ -146,100 +163,108 @@ export default function App() {
           {swWaitingReg && (
             <button
               onClick={() => applyServiceWorkerUpdate(swWaitingReg)}
-              className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] transition"
+              className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition"
             >
-              Update Now
+              Update
             </button>
           )}
         </div>
       )}
 
-      {/* Compact Top Navigation Header */}
-      <header className="w-full bg-[#05120d]/95 border-b border-amber-500/25 px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 z-30 backdrop-blur-md">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-amber-400 to-amber-700 flex-shrink-0 flex items-center justify-center text-slate-950 font-extrabold text-sm sm:text-base shadow">
-            ♠
-          </div>
-          <div className="truncate">
-            <h1 className="font-serif-display text-sm sm:text-lg font-bold tracking-wide text-amber-300 leading-none truncate">
-              Grand Slam Bridge
-            </h1>
-            <p className="text-[10px] text-emerald-300/75 hidden sm:block mt-0.5">
-              4-Player Contract Bridge &amp; WebRTC Voice
-            </p>
-          </div>
-        </div>
+      {/* TOP ICONIC BAR */}
+      <header className="w-full px-1.5 sm:px-2 py-1 flex items-center justify-between gap-1 z-30 flex-shrink-0">
+        {/* Left: Room Code Pill or Brand Badge */}
+        <div className="flex items-center gap-1 min-w-0">
+          {view === 'GAME' ? (
+            <button
+              id="btn-copy-room"
+              onClick={handleCopyInvite}
+              title="Copy Invite Link"
+              className="flex items-center gap-1 bg-amber-100 hover:bg-white text-slate-900 border-2 border-amber-600 rounded-lg px-1.5 sm:px-2 py-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
+            >
+              <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden xs:inline">ROOM</span>
+              <span id="header-room-code" className="font-mono text-[11px] sm:text-xs font-black text-slate-950 whitespace-nowrap">
+                {viewState?.roomCode || '------'}
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-2 py-1">
+              <span className="w-6 h-6 rounded-md bg-gradient-to-b from-amber-300 to-amber-600 text-slate-950 font-black text-xs flex items-center justify-center shadow">
+                ♠
+              </span>
+              <span className="text-xs sm:text-sm font-black text-amber-200 tracking-tight whitespace-nowrap">Grand Slam Bridge</span>
+            </div>
+          )}
 
-        <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
           {installPrompt && (
             <button
               id="btn-install-pwa"
               onClick={handleInstallPWA}
-              className="px-2 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[10px] sm:text-xs font-semibold transition"
+              className="glossy-green-btn px-1.5 sm:px-2 py-1 rounded-lg text-[9px] sm:text-[10px] font-black uppercase whitespace-nowrap flex-shrink-0"
             >
               Install
             </button>
           )}
-
-          {view === 'GAME' && (
-            <div id="room-header-controls" className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-              <div className="flex items-center gap-1 bg-emerald-950/90 border border-amber-500/30 rounded-lg px-2 py-1">
-                <span id="header-room-code" className="font-mono font-bold text-amber-300 tracking-wider text-xs">
-                  {viewState?.roomCode || '------'}
-                </span>
-                <button
-                  id="btn-copy-room"
-                  onClick={handleCopyInvite}
-                  className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 transition text-[10px] font-semibold"
-                >
-                  Copy
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1 bg-slate-900/90 border border-emerald-500/30 rounded-lg px-2 py-1">
-                <span
-                  id="voice-status-dot"
-                  className={`w-2 h-2 rounded-full ${
-                    !voiceJoined ? 'bg-slate-500' : isMuted ? 'bg-rose-500' : 'bg-emerald-400 animate-pulse'
-                  }`}
-                />
-                <span
-                  id="voice-status-text"
-                  className={`text-[11px] font-medium hidden md:inline ${
-                    !voiceJoined ? 'text-slate-300' : isMuted ? 'text-rose-300' : 'text-emerald-200'
-                  }`}
-                >
-                  {!voiceJoined ? 'Voice Off' : isMuted ? 'Muted' : 'Mic Live'}
-                </span>
-                <button
-                  id="btn-toggle-voice"
-                  onClick={toggleVoice}
-                  className={`px-2 py-0.5 rounded text-white text-[10px] sm:text-xs font-semibold transition ${
-                    voiceJoined ? 'bg-rose-700 hover:bg-rose-600' : 'bg-emerald-700 hover:bg-emerald-600'
-                  }`}
-                >
-                  {voiceJoined ? 'Leave' : 'Voice'}
-                </button>
-                <button
-                  id="btn-toggle-mute"
-                  disabled={!voiceJoined}
-                  onClick={toggleMute}
-                  className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-amber-200 text-[10px] sm:text-xs font-semibold transition"
-                >
-                  {isMuted ? 'Unmute' : 'Mute'}
-                </button>
-              </div>
-
-              <button
-                id="btn-toggle-sidebar"
-                onClick={() => setSidebarOpen((v) => !v)}
-                className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] sm:text-xs font-semibold transition"
-              >
-                Log
-              </button>
-            </div>
-          )}
         </div>
+
+        {/* Center: WebRTC Voice Pill (only in active room) */}
+        {view === 'GAME' && (
+          <div className="flex items-center gap-1 bg-black/45 border border-white/15 rounded-full px-1.5 sm:px-2 py-0.5 backdrop-blur-sm flex-shrink-0">
+            <span
+              id="voice-status-dot"
+              className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                !voiceJoined ? 'bg-stone-500' : isMuted ? 'bg-rose-500' : 'bg-emerald-400 animate-pulse'
+              }`}
+            />
+            <button
+              id="btn-toggle-voice"
+              onClick={toggleVoice}
+              className={`px-1.5 sm:px-2 py-0.5 rounded-full text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide whitespace-nowrap transition ${
+                voiceJoined ? 'bg-rose-700 hover:bg-rose-600' : 'bg-emerald-600 hover:bg-emerald-500'
+              }`}
+            >
+              {voiceJoined ? 'VOICE ON' : 'VOICE'}
+            </button>
+            <button
+              id="btn-toggle-mute"
+              disabled={!voiceJoined}
+              onClick={toggleMute}
+              className="px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-amber-200 text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap transition"
+            >
+              {isMuted ? 'UNMUTE' : 'MUTE'}
+            </button>
+          </div>
+        )}
+
+        {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer) */}
+        {view === 'GAME' && (
+          <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
+            <button
+              id="btn-header-seats"
+              onClick={handleHeaderSeats}
+              title="Swap Partners / Seats"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-600 border border-amber-100 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center shadow-md active:scale-95 transition"
+            >
+              ⇄
+            </button>
+            <button
+              id="btn-header-hint"
+              onClick={getHint}
+              title="Hint"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-600 border border-amber-100 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center shadow-md active:scale-95 transition"
+            >
+              💡
+            </button>
+            <button
+              id="btn-toggle-drawer"
+              onClick={() => setDrawerOpen(true)}
+              title="Scoreboard & Log"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-600 border border-amber-100 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center shadow-md active:scale-95 transition"
+            >
+              ⚙
+            </button>
+          </div>
+        )}
       </header>
 
       {view === 'LOBBY' || !viewState ? (
@@ -252,7 +277,7 @@ export default function App() {
           onJoinRoom={() => joinRoom()}
         />
       ) : (
-        <div id="game-view" className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
+        <>
           <GameTable
             viewState={viewState}
             speakingByUid={speakingByUid}
@@ -265,13 +290,13 @@ export default function App() {
             onPlayCard={handleLocalPlayCard}
           />
           <Sidebar
-            visible={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
+            visible={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
             scores={viewState.scores}
             seats={viewState.seats}
             logs={viewState.logs}
           />
-        </div>
+        </>
       )}
     </div>
   );
