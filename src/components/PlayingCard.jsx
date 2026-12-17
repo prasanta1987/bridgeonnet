@@ -16,10 +16,10 @@ export default function PlayingCard({
 }) {
   const sizeCls = sideFace
     ? expanded
-      ? 'w-[54px] sm:w-[64px]'
+      ? 'w-[60px] sm:w-[76px] lg:w-[84px]'
       : shrunk
-        ? 'w-[42px] sm:w-[50px]'
-        : 'w-[48px] sm:w-[58px]'
+        ? 'w-[48px] sm:w-[60px] lg:w-[68px]'
+        : 'w-[54px] sm:w-[68px] lg:w-[76px]'
     : small
       ? shrunk
         ? 'w-9 h-[3.5rem] sm:w-11 sm:h-[4.2rem]'
@@ -51,6 +51,7 @@ export default function PlayingCard({
       <SideCardDesign
         card={card}
         sideFace={sideFace}
+        shrunk={shrunk}
         sizeCls={sizeCls}
         interactiveCls={interactiveCls}
         style={style}

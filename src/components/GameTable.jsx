@@ -86,8 +86,8 @@ export default function GameTable({
     if (isSide) {
       const isStretched = phase === 'SUMMARY';
       const maxSideH = isStretched
-        ? Math.max(220, vh - (vh < 620 ? 235 : 275))
-        : Math.max(175, vh - (vh < 620 ? 305 : 355));
+        ? Math.max(220, vh - (vh < 620 ? 250 : 300))
+        : Math.max(175, vh - (vh < 620 ? 330 : 395));
       const isWest = seat === 'W';
       const edgeRadius = isWest ? 'rounded-l-none rounded-r-[4px] border-l-0' : 'rounded-r-none rounded-l-[4px] border-r-0';
       if (!faceUp) {
@@ -99,7 +99,7 @@ export default function GameTable({
         return cards.map((_, idx) => (
           <div
             key={`back-${seat}-${idx}`}
-            className={`classic-card-back-side ${edgeRadius} w-[48px] sm:w-[58px] flex-shrink-0`}
+            className={`classic-card-back-side ${edgeRadius} w-[54px] sm:w-[68px] lg:w-[76px] flex-shrink-0`}
             style={{
               height: `${backH}px`,
               marginTop: idx > 0 ? `${backOverlap}px` : undefined,
@@ -109,14 +109,17 @@ export default function GameTable({
         ));
       }
 
-      // Sideways Dummy: tightly stacked during play; spreads playable cards & shrinks non-playable when Declarer acts
-      const sideCardH = isStretched ? (vh < 620 ? 48 : 56) : vh < 620 ? 44 : vh < 760 ? 50 : 56;
+      // Sideways Dummy: top ~24px strip stays unclipped while stacked cards spread smoothly
+      const sideCardH = isStretched ? (vh < 620 ? 52 : 62) : vh < 620 ? 50 : vh < 760 ? 56 : 62;
       const playCardH = sideCardH + 8;
-      const shrunkCardH = Math.max(32, sideCardH - 10);
-      const targetSpan = isStretched ? maxSideH : Math.min(maxSideH, cards.length * 22 + 24);
+      const shrunkCardH = Math.max(40, sideCardH - 12);
+      const desiredStep = vh < 620 ? 22 : vh < 760 ? 25 : 27;
+      const targetSpan = isStretched
+        ? maxSideH
+        : Math.min(maxSideH, Math.max(0, cards.length - 1) * desiredStep + sideCardH);
       const defaultOverlap =
         cards.length > 1
-          ? Math.min(isStretched ? -8 : -22, Math.floor((targetSpan - sideCardH) / (cards.length - 1)) - sideCardH)
+          ? Math.min(isStretched ? -10 : -(sideCardH - desiredStep), Math.floor((targetSpan - sideCardH) / (cards.length - 1)) - sideCardH)
           : 0;
 
       let sidePlayStep = 0;
@@ -126,9 +129,9 @@ export default function GameTable({
         const avail = Math.max(120, maxSideH - lastH);
         const playSteps = playableFlags.slice(0, -1).filter(Boolean).length;
         const unplaySteps = cards.length - 1 - playSteps;
-        const minUnplayStep = 13;
-        const maxPlayBudget = Math.max(playSteps * 22, avail - unplaySteps * minUnplayStep);
-        sidePlayStep = playSteps > 0 ? Math.min(playCardH - 4, Math.floor(maxPlayBudget / playSteps)) : 0;
+        const minUnplayStep = 17;
+        const maxPlayBudget = Math.max(playSteps * 24, avail - unplaySteps * minUnplayStep);
+        sidePlayStep = playSteps > 0 ? Math.min(playCardH - 6, Math.floor(maxPlayBudget / playSteps)) : 0;
         sideUnplayStep =
           unplaySteps > 0
             ? Math.min(shrunkCardH - 8, Math.max(minUnplayStep, Math.floor((avail - playSteps * sidePlayStep) / unplaySteps)))

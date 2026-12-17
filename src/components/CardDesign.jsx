@@ -14,6 +14,7 @@ export function CardBack({ sizeCls, style }) {
 export function SideCardDesign({
   card,
   sideFace,
+  shrunk = false,
   sizeCls,
   interactiveCls,
   style,
@@ -27,33 +28,39 @@ export function SideCardDesign({
     : 'classic-card-side-right rounded-r-none rounded-l-[4px] border-r-0';
   const rotCls = isWest ? 'rotate-90' : '-rotate-90';
 
+  const stripSuitCls = shrunk ? 'text-[12px] sm:text-[14px]' : 'text-[14px] sm:text-[16px]';
+  const stripRankCls = shrunk
+    ? isTen
+      ? 'text-[11px] sm:text-[13px] tracking-tighter'
+      : 'text-[12px] sm:text-[14px]'
+    : isTen
+      ? 'text-[13px] sm:text-[15px] tracking-tighter'
+      : 'text-[14px] sm:text-[16px]';
+  const bigSuitCls = shrunk ? 'text-[22px] sm:text-[26px]' : 'text-[26px] sm:text-[32px] lg:text-[34px]';
+
   return (
     <div
       style={style}
       onClick={onClick}
       className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls}`}
     >
-      {/* Exposed horizontal strip with clear inner padding from card borders */}
+      {/* Top exposed corner index: suit pip locked tightly right next to rank on any device width */}
       <div
-        className={`flex items-center ${
-          isWest ? 'flex-row px-1.5' : 'flex-row-reverse px-1.5'
-        } justify-between pt-1 h-[28px] sm:h-[32px] leading-none ${colorCls}`}
+        className={`relative z-10 flex items-center justify-end gap-1 sm:gap-1.5 ${
+          isWest ? 'flex-row pr-1.5 sm:pr-2 pl-1' : 'flex-row-reverse pl-1.5 sm:pl-2 pr-1'
+        } pt-[2px] h-[20px] sm:h-[22px] leading-none ${colorCls}`}
       >
-        <span className={`inline-block ${rotCls} text-[18px] sm:text-[21px] leading-none`}>
+        <span className={`inline-block ${rotCls} ${stripSuitCls} leading-none`}>
           {SUIT_SYMBOLS[card.suit]}
         </span>
-        <span
-          className={`inline-block ${rotCls} text-[16px] sm:text-[18px] font-bold leading-none ${
-            isTen ? 'scale-x-[0.82] tracking-tighter' : ''
-          }`}
-        >
+        <span className={`inline-block ${rotCls} ${stripRankCls} font-black leading-none`}>
           {card.rank}
         </span>
       </div>
 
-      {/* Enlarged centered suit watermark clipped cleanly by overflow-hidden */}
+      {/* Lower-center suit pip positioned clear of the top strip and hidden behind cards stacked above */}
       <div
-        className={`absolute -bottom-1 left-1/2 -translate-x-1/2 ${rotCls} text-[34px] sm:text-[42px] opacity-90 pointer-events-none leading-none ${colorCls}`}
+        className={`absolute left-1/2 top-[68%] -translate-x-1/2 -translate-y-1/2 ${rotCls} ${bigSuitCls} opacity-90 pointer-events-none leading-none ${colorCls}`}
       >
         {SUIT_SYMBOLS[card.suit]}
       </div>
@@ -96,7 +103,7 @@ export function StandardCardDesign({
       ? 'text-[42px] sm:text-[48px] lg:text-[52px]'
       : 'text-[56px] sm:text-[62px] lg:text-[68px]'
     : 'text-[36px] sm:text-[42px]';
-  const watermarkPosCls = 'left-1/2 top-[64%] -translate-x-1/2 -translate-y-1/2';
+  const watermarkPosCls = 'left-1/2 top-[65%] -translate-x-1/2 -translate-y-1/2';
 
   return (
     <div
@@ -113,7 +120,7 @@ export function StandardCardDesign({
         >
           {card.rank}
         </span>
-        <span className={`card-corner-pip ${pipSizeCls} leading-[0.85] -mt-0.5`}>
+        <span className={`card-corner-pip ${pipSizeCls} leading-[0.85] -mt-0.6 md:-mt1 md:-mt-3`}>
           {SUIT_SYMBOLS[card.suit]}
         </span>
       </div>
