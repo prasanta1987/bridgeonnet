@@ -7,6 +7,7 @@ import {
   canonicalToVisual,
   createSortedHands,
   determineTrickWinner,
+  generateRoomCode,
   isBidLegal,
   normalizeRoomCode,
   partnerOf,
@@ -14,9 +15,10 @@ import {
   visualToCanonical
 } from '../src/engine/bridgeEngine.js';
 
-assert.equal(normalizeRoomCode('DAX-702'), 'DAX-702');
-assert.equal(normalizeRoomCode('dax702'), 'DAX-702');
-assert.equal(normalizeRoomCode(' dax 702 '), 'DAX-702');
+assert.equal(normalizeRoomCode('482910'), '482910');
+assert.equal(normalizeRoomCode('482-910'), '482910');
+assert.equal(normalizeRoomCode(' 482 910 '), '482910');
+assert.match(generateRoomCode(), /^\d{6}$/);
 
 // 1. Perspective rotation bijectivity & partnership preservation
 for (const mySeat of SEATS) {

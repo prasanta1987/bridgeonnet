@@ -96,6 +96,7 @@ export function useBridgeRoom(onToast) {
   const isSoloRef = useRef(false);
   isSoloRef.current = isSolo;
   const roomUnsubRef = useRef(null);
+  const infoConnectedUnsubRef = useRef(null);
   const presenceDbRef = useRef(null);
   const botTimerRef = useRef(null);
   const botActionKeyRef = useRef(null);
@@ -109,6 +110,10 @@ export function useBridgeRoom(onToast) {
     if (roomUnsubRef.current) {
       roomUnsubRef.current();
       roomUnsubRef.current = null;
+    }
+    if (infoConnectedUnsubRef.current) {
+      infoConnectedUnsubRef.current();
+      infoConnectedUnsubRef.current = null;
     }
     if (presenceDbRef.current) {
       remove(presenceDbRef.current).catch(() => {});
@@ -145,6 +150,10 @@ export function useBridgeRoom(onToast) {
   const dealNewHand = useCallback(async (targetRoomId = roomId) => {
     const activeRoom = roomDataRef.current;
     if (!activeRoom) return;
+    if (!isSoloRef.current && activeRoom.phase === 'WAITING' && activeRoom.hostUid !== myUid) {
+      onToast?.('Only the table host can deal the opening hand');
+      return;
+    }
     const seats = activeRoom.seats || {};
     if (!SEATS.every(s => seats[s]?.uid)) {
       onToast?.('4 players needed (or click Fill with Bots)');
@@ -327,9 +336,18 @@ export function useBridgeRoom(onToast) {
   const handleHostAutomation = useCallback((targetRoomId, room, uid) => {
     if (!uid || !room) return;
     if (!isSoloRef.current) {
+      const creatorSeated = room.creatorUid ? Boolean(findMySeat(room.seats, room.creatorUid)) : false;
+      // Restore original room creator as host whenever seated (e.g. after returning from sharing the invite link)
+      if (room.creatorUid === uid && creatorSeated && room.hostUid !== uid) {
+        update(ref(db, `rooms/${targetRoomId}`), { hostUid: uid }).catch(() => {});
+        return;
+      }
+
       const presence = room.presence || {};
+      const hostSeated = room.hostUid ? Boolean(findMySeat(room.seats, room.hostUid)) : false;
       const hostOnline = room.hostUid && Boolean(presence[room.hostUid]);
-      if (!hostOnline) {
+      // Never steal hostUid while waiting or while the room creator is still seated at the table
+      if (!hostOnline && room.phase !== 'WAITING' && !(creatorSeated || hostSeated)) {
         const onlineSeated = SEATS
           .map(s => room.seats?.[s])
           .filter(p => p && !p.isBot && p.uid && presence[p.uid]);
@@ -430,8 +448,15 @@ export function useBridgeRoom(onToast) {
 
     const pRef = ref(db, `rooms/${targetRoomId}/presence/${uid}`);
     presenceDbRef.current = pRef;
-    set(pRef, { online: true, updatedAt: serverTimestamp() });
     onDisconnect(pRef).remove();
+    set(pRef, { online: true, updatedAt: serverTimestamp() });
+
+    infoConnectedUnsubRef.current = onValue(ref(db, '.info/connected'), (connSnap) => {
+      if (connSnap.val() === true) {
+        onDisconnect(pRef).remove();
+        set(pRef, { online: true, updatedAt: serverTimestamp() });
+      }
+    });
 
     roomUnsubRef.current = onValue(ref(db, `rooms/${targetRoomId}`), (snapshot) => {
       if (!snapshot.exists()) {
@@ -491,6 +516,7 @@ export function useBridgeRoom(onToast) {
       }
 
       const initialRoom = {
+        creatorUid: uid,
         hostUid: uid,
         createdAt: serverTimestamp(),
         phase: 'WAITING',
@@ -552,7 +578,7 @@ export function useBridgeRoom(onToast) {
 
     const cleanRoom = normalizeRoomCode(overrideCode ?? roomCodeInput);
     if (!cleanRoom) {
-      const msg = 'Enter a valid room code (e.g. BRG-409).';
+      const msg = 'Enter a valid 6-digit room code (e.g. 482910).';
       setRoomError(msg);
       onToast?.(msg);
       return;
@@ -1042,6 +1068,7 @@ export function useBridgeRoom(onToast) {
 
     return {
       roomCode: roomId,
+      isHost: isSolo || roomData.hostUid === activeUid,
       phase: roomData.phase || 'WAITING',
       isSpectator,
       dealer: canonicalToVisual(roomData.dealer || 'N', perspectiveSeat),

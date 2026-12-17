@@ -29,6 +29,7 @@ export default function GameTable({
 
   const {
     phase,
+    isHost = true,
     isSpectator,
     dealer,
     vulnerability,
@@ -392,6 +393,7 @@ export default function GameTable({
           {phase === 'WAITING' && (
             <WaitingSeatsModal
               seats={seats}
+              isHost={isHost}
               onSwapSeats={onSwapSeats}
               onFillBots={onFillBots}
               onStartGame={onStartGame}

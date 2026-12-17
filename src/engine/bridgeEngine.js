@@ -63,21 +63,11 @@ export function formatContractBadge(contract) {
 }
 
 export function normalizeRoomCode(raw) {
-  const alnum = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (alnum.length === 6) {
-    return `${alnum.slice(0, 3)}-${alnum.slice(3)}`;
-  }
-  return String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
+  return String(raw || '').replace(/\D/g, '').slice(0, 6);
 }
 
 export function generateRoomCode() {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  let prefix = '';
-  for (let i = 0; i < 3; i++) {
-    prefix += letters[Math.floor(Math.random() * letters.length)];
-  }
-  const num = String(Math.floor(100 + Math.random() * 900));
-  return `${prefix}-${num}`;
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 export function getShift(myCanonicalSeat) {

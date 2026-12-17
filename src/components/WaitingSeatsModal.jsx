@@ -8,7 +8,7 @@ const WAITING_CARDS = [
   { seat: 'W', title: 'WEST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' }
 ];
 
-export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onStartGame }) {
+export default function WaitingSeatsModal({ seats, isHost = true, onSwapSeats, onFillBots, onStartGame }) {
   const [selectedSeat, setSelectedSeat] = useState(null);
   const [dragOverSeat, setDragOverSeat] = useState(null);
   const draggedSeatRef = useRef(null);
@@ -106,19 +106,26 @@ export default function WaitingSeatsModal({ seats, onSwapSeats, onFillBots, onSt
       <div className="flex gap-1.5">
         <button
           id="btn-fill-bots"
+          disabled={!isHost}
           onClick={onFillBots}
-          className="flex-1 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-600 text-amber-200 text-[11px] font-extrabold transition"
+          className="flex-1 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-45 disabled:cursor-not-allowed border border-stone-600 text-amber-200 text-[11px] font-extrabold transition"
         >
           + Bots
         </button>
         <button
           id="btn-start-game"
+          disabled={!isHost}
           onClick={onStartGame}
           className="glossy-green-btn flex-1 py-2 rounded-xl text-xs font-black uppercase"
         >
           Deal Cards
         </button>
       </div>
+      {!isHost && (
+        <div className="text-[10px] font-bold text-stone-300/90 mt-1.5">
+          Only the Host can add bots or deal cards
+        </div>
+      )}
     </div>
   );
 }

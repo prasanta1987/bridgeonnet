@@ -1,5 +1,7 @@
 import React from 'react';
 
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v2.1';
+
 export default function LobbyView({
   playerName,
   onPlayerNameChange,
@@ -79,17 +81,19 @@ export default function LobbyView({
           <input
             id="input-room-code"
             type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
             value={roomCodeInput}
             onChange={(e) => {
               if (roomError && onDismissError) onDismissError();
-              onRoomCodeChange(e.target.value);
+              onRoomCodeChange(e.target.value.replace(/\D/g, '').slice(0, 6));
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') onJoinRoom();
             }}
-            placeholder="CODE"
-            maxLength={10}
-            className="w-28 px-2 py-2 rounded-xl bg-black/50 border border-amber-500/40 text-amber-300 font-mono font-black uppercase text-center text-sm focus:outline-none"
+            placeholder="123456"
+            maxLength={6}
+            className="w-28 px-2 py-2 rounded-xl bg-black/50 border border-amber-500/40 text-amber-300 font-mono font-black tracking-widest text-center text-sm focus:outline-none"
           />
           <button
             id="btn-join-room"
@@ -114,6 +118,16 @@ export default function LobbyView({
         >
           Play Solo (vs 3 Bots)
         </button>
+
+        <div className="mt-3 pt-2 border-t border-white/10 flex justify-center">
+          <span
+            id="app-version-badge"
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/45 border border-amber-400/30 text-[10px] font-mono font-bold text-amber-200/90 tracking-wide"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span>App {APP_VERSION}</span>
+          </span>
+        </div>
       </div>
     </main>
   );
