@@ -23,6 +23,21 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const [isMuted, setIsMuted] = useState(true);
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'granted' | 'denied'
   const [speakingByUid, setSpeakingByUid] = useState({});
+  const [peerStatusByUid, setPeerStatusByUid] = useState({});
+
+  const setPeerConnStatus = useCallback((uid, status) => {
+    if (!uid) return;
+    setPeerStatusByUid((prev) => {
+      if (status == null) {
+        if (!(uid in prev)) return prev;
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      }
+      if (prev[uid] === status) return prev;
+      return { ...prev, [uid]: status };
+    });
+  }, []);
 
   const voiceJoinedRef = useRef(false);
   const isMutedRef = useRef(true);
@@ -110,7 +125,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   );
 
   const closePeer = useCallback(
-    (peerUid) => {
+    (peerUid, nextStatus = null) => {
       const entry = peerConnectionsRef.current[peerUid];
       if (!entry) return;
       try {
@@ -121,8 +136,9 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       if (entry.audioEl) entry.audioEl.remove();
       delete peerConnectionsRef.current[peerUid];
       setSpeakingState(peerUid, false);
+      setPeerConnStatus(peerUid, nextStatus);
     },
-    [setSpeakingState]
+    [setPeerConnStatus, setSpeakingState]
   );
 
   const createPeerConnection = useCallback(
@@ -132,6 +148,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       const entry = { pc, iceQueue: [], remoteStream: null, audioEl: null, analyser: null };
       peerConnectionsRef.current[peerUid] = entry;
+      setPeerConnStatus(peerUid, 'connecting');
 
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => pc.addTrack(track, localStreamRef.current));
@@ -167,11 +184,30 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         entry.analyser = attachAnalyser(stream);
       };
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          closePeer(peerUid);
+      const syncConnState = () => {
+        const cState = pc.connectionState;
+        const iState = pc.iceConnectionState;
+        if (cState === 'failed' || iState === 'failed') {
+          closePeer(peerUid, 'failed');
+          return;
         }
+        if (cState === 'closed') {
+          closePeer(peerUid, 'closed');
+          return;
+        }
+        if (cState === 'disconnected' || iState === 'disconnected') {
+          setPeerConnStatus(peerUid, 'disconnected');
+          return;
+        }
+        if (cState === 'connected' || iState === 'connected' || iState === 'completed') {
+          setPeerConnStatus(peerUid, 'connected');
+          return;
+        }
+        setPeerConnStatus(peerUid, 'connecting');
       };
+
+      pc.onconnectionstatechange = syncConnState;
+      pc.oniceconnectionstatechange = syncConnState;
 
       if (isInitiator) {
         pc.createOffer()
@@ -184,7 +220,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
       return entry;
     },
-    [attachAnalyser, closePeer, sendSignal]
+    [attachAnalyser, closePeer, sendSignal, setPeerConnStatus]
   );
 
   const handleIncomingSignal = useCallback(
@@ -291,7 +327,8 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       voiceStatesUnsubRef.current = null;
     }
 
-    Object.keys(peerConnectionsRef.current).forEach(closePeer);
+    Object.keys(peerConnectionsRef.current).forEach((uid) => closePeer(uid, null));
+    peerConnectionsRef.current = {};
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -303,6 +340,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     }
     localAnalyserRef.current = null;
     setSpeakingByUid({});
+    setPeerStatusByUid({});
 
     if (localVoiceDbRef.current) {
       remove(localVoiceDbRef.current).catch(() => {});
@@ -481,6 +519,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     isMuted,
     micPermission,
     speakingByUid,
+    peerStatusByUid,
     toggleMic,
     leaveVoice
   };

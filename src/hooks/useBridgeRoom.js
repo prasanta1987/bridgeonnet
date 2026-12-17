@@ -104,7 +104,11 @@ export function useBridgeRoom(onToast) {
   const trickKeyRef = useRef(null);
   const passOutTimerRef = useRef(null);
   const passOutKeyRef = useRef(null);
+  const offlineSinceRef = useRef({});
+  const graceTimerRef = useRef(null);
   const autoJoinAttemptedRef = useRef(false);
+
+  const OFFLINE_GRACE_MS = 15000;
 
   const cleanupRoomListeners = useCallback(() => {
     if (roomUnsubRef.current) {
@@ -122,6 +126,8 @@ export function useBridgeRoom(onToast) {
     clearTimeout(botTimerRef.current);
     clearTimeout(trickTimerRef.current);
     clearTimeout(passOutTimerRef.current);
+    clearTimeout(graceTimerRef.current);
+    offlineSinceRef.current = {};
   }, []);
 
   const applyDealToRoom = (room, hands) => {
@@ -333,27 +339,94 @@ export function useBridgeRoom(onToast) {
     });
   }, []);
 
+  const vacateExpiredOfflineSeats = useCallback(async (targetRoomId, targetUids) => {
+    if (!targetRoomId || !targetUids?.length) return;
+    const expiredSet = new Set(targetUids);
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room) return null;
+      const presence = room.presence || {};
+      room.seats = room.seats || {};
+      let changed = false;
+      for (const s of SEATS) {
+        const seatInfo = room.seats[s];
+        if (seatInfo && !seatInfo.isBot && seatInfo.uid && expiredSet.has(seatInfo.uid) && !presence[seatInfo.uid]) {
+          room.seats[s] = null;
+          room.logs = appendLog(room.logs, `${seatInfo.name || s} disconnected — seat ${s} is now open.`);
+          changed = true;
+        }
+      }
+      return changed ? room : undefined;
+    });
+  }, []);
+
   const handleHostAutomation = useCallback((targetRoomId, room, uid) => {
     if (!uid || !room) return;
     if (!isSoloRef.current) {
+      const presence = room.presence || {};
+      const now = Date.now();
+      const seatedHumans = SEATS.map((s) => room.seats?.[s]).filter((p) => p && !p.isBot && p.uid);
+
+      // Track offline timestamps for every seated human so grace period survives transient app switches
+      for (const p of seatedHumans) {
+        if (presence[p.uid] || p.uid === uid) {
+          delete offlineSinceRef.current[p.uid];
+        } else if (!offlineSinceRef.current[p.uid]) {
+          offlineSinceRef.current[p.uid] = now;
+        }
+      }
+
       const creatorSeated = room.creatorUid ? Boolean(findMySeat(room.seats, room.creatorUid)) : false;
-      // Restore original room creator as host whenever seated (e.g. after returning from sharing the invite link)
+      // Restore original room creator as host whenever seated and online
       if (room.creatorUid === uid && creatorSeated && room.hostUid !== uid) {
         update(ref(db, `rooms/${targetRoomId}`), { hostUid: uid }).catch(() => {});
         return;
       }
 
-      const presence = room.presence || {};
-      const hostSeated = room.hostUid ? Boolean(findMySeat(room.seats, room.hostUid)) : false;
       const hostOnline = room.hostUid && Boolean(presence[room.hostUid]);
-      // Never steal hostUid while waiting or while the room creator is still seated at the table
-      if (!hostOnline && room.phase !== 'WAITING' && !(creatorSeated || hostSeated)) {
-        const onlineSeated = SEATS
-          .map(s => room.seats?.[s])
-          .filter(p => p && !p.isBot && p.uid && presence[p.uid]);
+      const hostOfflineAt = room.hostUid ? offlineSinceRef.current[room.hostUid] : null;
+      const hostGraceExpired = Boolean(hostOfflineAt && now - hostOfflineAt >= OFFLINE_GRACE_MS);
+      const hostSeated = room.hostUid ? Boolean(findMySeat(room.seats, room.hostUid)) : false;
+      const onlineSeated = seatedHumans.filter((p) => Boolean(presence[p.uid]));
+
+      // Transfer hostUid if host left their seat, or crashed mid-game past the 15s grace period
+      if (!hostOnline && (!hostSeated || (room.phase !== 'WAITING' && hostGraceExpired))) {
         if (onlineSeated.length > 0 && onlineSeated[0].uid === uid) {
           update(ref(db, `rooms/${targetRoomId}`), { hostUid: uid }).catch(() => {});
           return;
+        }
+      }
+
+      if (!hostOnline && hostSeated && room.phase !== 'WAITING' && !hostGraceExpired && onlineSeated[0]?.uid === uid) {
+        clearTimeout(graceTimerRef.current);
+        const waitMs = Math.max(250, OFFLINE_GRACE_MS - (now - (hostOfflineAt || now)));
+        graceTimerRef.current = setTimeout(() => {
+          const latest = roomDataRef.current;
+          if (latest) handleHostAutomation(targetRoomId, latest, uid);
+        }, waitMs);
+      }
+
+      // Host vacates any seated human who stays offline longer than the 15s grace period
+      if (room.hostUid === uid) {
+        const offlinePeers = seatedHumans.filter((p) => !presence[p.uid] && p.uid !== uid);
+        const expiredUids = offlinePeers
+          .filter((p) => offlineSinceRef.current[p.uid] && now - offlineSinceRef.current[p.uid] >= OFFLINE_GRACE_MS)
+          .map((p) => p.uid);
+
+        if (expiredUids.length > 0) {
+          expiredUids.forEach((u) => delete offlineSinceRef.current[u]);
+          vacateExpiredOfflineSeats(targetRoomId, expiredUids);
+          return;
+        }
+
+        clearTimeout(graceTimerRef.current);
+        if (offlinePeers.length > 0) {
+          const nextDueMs = Math.min(
+            ...offlinePeers.map((p) => Math.max(250, OFFLINE_GRACE_MS - (now - (offlineSinceRef.current[p.uid] || now))))
+          );
+          graceTimerRef.current = setTimeout(() => {
+            const latest = roomDataRef.current;
+            if (latest) handleHostAutomation(targetRoomId, latest, uid);
+          }, nextDueMs);
         }
       }
     }
@@ -630,7 +703,7 @@ export function useBridgeRoom(onToast) {
         }
 
         let openSeat = SEATS.find(s => !room.seats[s] || !room.seats[s].uid);
-        if (!openSeat && room.phase === 'WAITING') {
+        if (!openSeat) {
           openSeat = SEATS.find(s => room.seats[s]?.isBot);
         }
 
@@ -770,16 +843,18 @@ export function useBridgeRoom(onToast) {
       onToast?.('Only the table host can add bots');
       return;
     }
-    if (activeRoom.phase !== 'WAITING') return;
     if (isSoloRef.current || !roomId) return;
 
     await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
       if (!room) return null;
-      if (room.phase !== 'WAITING') return;
+      const presence = room.presence || {};
       room.seats = room.seats || {};
       let added = 0;
       for (const s of SEATS) {
-        if (!room.seats[s] || !room.seats[s].uid) {
+        const seatInfo = room.seats[s];
+        const isVacant = !seatInfo || !seatInfo.uid;
+        const isOfflineHuman = Boolean(seatInfo && !seatInfo.isBot && seatInfo.uid && !presence[seatInfo.uid]);
+        if (isVacant || isOfflineHuman) {
           room.seats[s] = { uid: `bot_${s}`, name: BOT_NAMES[s], isBot: true };
           added++;
         }
@@ -790,6 +865,58 @@ export function useBridgeRoom(onToast) {
       return room;
     });
   }, [myUid, onToast, roomId]);
+
+  const replaceSeatWithBot = useCallback(
+    async (visualSeat) => {
+      const activeRoom = roomDataRef.current;
+      const activeUid = isSoloRef.current ? SOLO_UID : myUid;
+      if (!activeRoom || isSoloRef.current || !roomId) return;
+      if (activeRoom.hostUid !== activeUid) {
+        onToast?.('Only the table host can add bots');
+        return;
+      }
+      const mySeat = findMySeat(activeRoom.seats, activeUid) || 'S';
+      const canonicalSeat = visualToCanonical(visualSeat, mySeat);
+
+      await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+        if (!room) return null;
+        const presence = room.presence || {};
+        room.seats = room.seats || {};
+        const target = room.seats[canonicalSeat];
+        const canReplace = !target || !target.uid || (!target.isBot && !presence[target.uid]);
+        if (!canReplace) return;
+        room.seats[canonicalSeat] = { uid: `bot_${canonicalSeat}`, name: BOT_NAMES[canonicalSeat], isBot: true };
+        room.logs = appendLog(room.logs, `${BOT_NAMES[canonicalSeat]} took seat ${canonicalSeat} to continue.`);
+        return room;
+      });
+    },
+    [myUid, onToast, roomId]
+  );
+
+  const vacateSeat = useCallback(
+    async (visualSeat) => {
+      const activeRoom = roomDataRef.current;
+      const activeUid = isSoloRef.current ? SOLO_UID : myUid;
+      if (!activeRoom || isSoloRef.current || !roomId) return;
+      if (activeRoom.hostUid !== activeUid) {
+        onToast?.('Only the table host can open seats');
+        return;
+      }
+      const mySeat = findMySeat(activeRoom.seats, activeUid) || 'S';
+      const canonicalSeat = visualToCanonical(visualSeat, mySeat);
+
+      await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+        if (!room) return null;
+        room.seats = room.seats || {};
+        const target = room.seats[canonicalSeat];
+        if (!target || !target.uid || target.uid === activeUid) return;
+        room.seats[canonicalSeat] = null;
+        room.logs = appendLog(room.logs, `Seat ${canonicalSeat} (${target.name}) opened for a new player.`);
+        return room;
+      });
+    },
+    [myUid, onToast, roomId]
+  );
 
   const setPhaseWaiting = useCallback(async () => {
     if (isSoloRef.current) {
@@ -822,14 +949,41 @@ export function useBridgeRoom(onToast) {
     });
   }, [roomId]);
 
-  const leaveRoom = useCallback(() => {
+  const leaveRoom = useCallback(async () => {
+    const leavingRoomId = roomId;
+    const leavingUid = myUid;
+    const wasSolo = isSoloRef.current;
+
     cleanupRoomListeners();
     setIsSolo(false);
     setRoomData(null);
     setRoomId('');
     setView('LOBBY');
     window.history.replaceState(null, '', window.location.pathname);
-  }, [cleanupRoomListeners]);
+
+    if (!wasSolo && leavingRoomId && leavingUid) {
+      await runTransaction(ref(db, `rooms/${leavingRoomId}`), (room) => {
+        if (!room) return null;
+        room.seats = room.seats || {};
+        const seat = findMySeat(room.seats, leavingUid);
+        if (seat) {
+          const oldName = room.seats[seat]?.name || seat;
+          room.seats[seat] = null;
+          room.logs = appendLog(room.logs, `${oldName} left seat ${seat}.`);
+        }
+        if (room.hostUid === leavingUid) {
+          const presence = room.presence || {};
+          const nextHuman = SEATS
+            .map((s) => room.seats[s])
+            .find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid && presence[p.uid]);
+          const anyHuman =
+            nextHuman || SEATS.map((s) => room.seats[s]).find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid);
+          if (anyHuman) room.hostUid = anyHuman.uid;
+        }
+        return room;
+      }).catch(() => {});
+    }
+  }, [cleanupRoomListeners, myUid, roomId]);
 
   const handleLocalBid = useCallback((bid) => {
     const activeUid = isSoloRef.current ? SOLO_UID : myUid;
@@ -933,6 +1087,7 @@ export function useBridgeRoom(onToast) {
     const perspectiveSeat = mySeat || 'S';
     const isSpectator = !mySeat;
     const voiceStates = roomData.voiceStates || {};
+    const presence = roomData.presence || {};
 
     const rotatedSeats = {};
     const rotatedHands = {};
@@ -942,7 +1097,8 @@ export function useBridgeRoom(onToast) {
       if (sInfo) {
         const vs = sInfo.uid ? voiceStates[sInfo.uid] : null;
         const voiceStatus = sInfo.isBot ? 'off' : vs?.connected ? (vs.muted ? 'muted' : 'live') : 'off';
-        rotatedSeats[vSeat] = { ...sInfo, voice: voiceStatus };
+        const isUserOnline = isSolo || sInfo.isBot ? true : Boolean(presence[sInfo.uid]);
+        rotatedSeats[vSeat] = { ...sInfo, voice: voiceStatus, online: isUserOnline };
       } else {
         rotatedSeats[vSeat] = null;
       }
@@ -1110,6 +1266,8 @@ export function useBridgeRoom(onToast) {
     startSoloGame,
     swapSeats,
     fillWithBots,
+    replaceSeatWithBot,
+    vacateSeat,
     dealNewHand,
     setPhaseWaiting,
     leaveRoom,

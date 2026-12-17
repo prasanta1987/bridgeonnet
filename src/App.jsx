@@ -38,6 +38,8 @@ export default function App() {
     startSoloGame,
     swapSeats,
     fillWithBots,
+    replaceSeatWithBot,
+    vacateSeat,
     dealNewHand,
     setPhaseWaiting,
     leaveRoom,
@@ -52,6 +54,7 @@ export default function App() {
     isMuted,
     micPermission,
     speakingByUid,
+    peerStatusByUid,
     toggleMic,
     leaveVoice
   } = useWebRTCVoice({
@@ -189,7 +192,7 @@ export default function App() {
   const handleConfirmLeave = async () => {
     setLeaveConfirmOpen(false);
     await leaveVoice();
-    leaveRoom();
+    await leaveRoom();
     showToast('Left table');
   };
 
@@ -365,8 +368,12 @@ export default function App() {
           <GameTable
             viewState={viewState}
             speakingByUid={speakingByUid}
+            peerStatusByUid={peerStatusByUid}
+            isMuted={isMuted}
             onSwapSeats={swapSeats}
             onFillBots={fillWithBots}
+            onSubBot={replaceSeatWithBot}
+            onVacateSeat={vacateSeat}
             onStartGame={() => dealNewHand()}
             onNextHand={() => dealNewHand()}
             onSummarySwap={setPhaseWaiting}

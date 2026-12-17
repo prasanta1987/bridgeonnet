@@ -69,13 +69,7 @@ export default function LobbyView({
           />
         </div>
 
-        <button
-          id="btn-create-room"
-          onClick={onCreateRoom}
-          className="glossy-green-btn w-full py-2.5 rounded-xl font-black text-sm tracking-wide uppercase mb-2.5"
-        >
-          Host New Table
-        </button>
+
 
         <div className="flex gap-1.5">
           <input
@@ -95,6 +89,7 @@ export default function LobbyView({
             maxLength={6}
             className="w-28 px-2 py-2 rounded-xl bg-black/50 border border-amber-500/40 text-amber-300 font-mono font-black tracking-widest text-center text-sm focus:outline-none"
           />
+          
           <button
             id="btn-join-room"
             onClick={() => onJoinRoom()}
@@ -104,6 +99,13 @@ export default function LobbyView({
           </button>
         </div>
 
+        <button
+          id="btn-create-room"
+          onClick={onCreateRoom}
+          className="glossy-green-btn w-full py-2.5 rounded-xl font-black text-sm tracking-wide uppercase mt-4"
+        >
+          Host New Table
+        </button>
         <div className="flex items-center gap-2 my-3">
           <div className="flex-1 h-px bg-amber-400/25" />
           <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">or practice offline</span>

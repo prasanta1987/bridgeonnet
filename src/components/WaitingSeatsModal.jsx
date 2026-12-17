@@ -8,7 +8,15 @@ const WAITING_CARDS = [
   { seat: 'W', title: 'WEST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' }
 ];
 
-export default function WaitingSeatsModal({ seats, isHost = true, onSwapSeats, onFillBots, onStartGame }) {
+export default function WaitingSeatsModal({
+  seats,
+  isHost = true,
+  peerStatusByUid = {},
+  onSwapSeats,
+  onFillBots,
+  onVacateSeat,
+  onStartGame
+}) {
   const [selectedSeat, setSelectedSeat] = useState(null);
   const [dragOverSeat, setDragOverSeat] = useState(null);
   const draggedSeatRef = useRef(null);
@@ -89,14 +97,43 @@ export default function WaitingSeatsModal({ seats, isHost = true, onSwapSeats, o
             >
               <div className="flex items-center justify-between">
                 <span className={`text-[9px] font-black ${labelColor}`}>{title}</span>
-                {isSelected && (
-                  <span className="seat-swap-tag text-[8px] px-1 rounded bg-amber-400 text-slate-950 font-black">
-                    SWAP
+                <div className="flex items-center gap-1">
+                  {seats?.[seat]?.uid && !seats?.[seat]?.isBot && (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        seats[seat].online === false || peerStatusByUid?.[seats[seat].uid] === 'failed'
+                          ? 'bg-rose-500'
+                          : peerStatusByUid?.[seats[seat].uid] === 'disconnected' ||
+                              peerStatusByUid?.[seats[seat].uid] === 'connecting'
+                            ? 'bg-amber-400 animate-pulse'
+                            : 'bg-emerald-400'
+                      }`}
+                    />
+                  )}
+                  {isSelected && (
+                    <span className="seat-swap-tag text-[8px] px-1 rounded bg-amber-400 text-slate-950 font-black">
+                      SWAP
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-1">
+                <div id={`lobby-seat-${seat}`} className="text-xs font-extrabold text-white truncate">
+                  {seats?.[seat]?.name || 'Available'}
+                </div>
+                {isHost && seats?.[seat]?.uid && !seats?.[seat]?.isBot && seats[seat].online === false && onVacateSeat && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onVacateSeat(seat);
+                    }}
+                    className="text-[8px] px-1 py-0.5 rounded bg-rose-600 text-white font-black flex-shrink-0"
+                  >
+                    Vacate
                   </span>
                 )}
-              </div>
-              <div id={`lobby-seat-${seat}`} className="text-xs font-extrabold text-white truncate">
-                {seats?.[seat]?.name || 'Available'}
               </div>
             </button>
           );

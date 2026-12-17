@@ -8,8 +8,12 @@ import WaitingSeatsModal from './WaitingSeatsModal';
 export default function GameTable({
   viewState,
   speakingByUid,
+  peerStatusByUid,
+  isMuted,
   onSwapSeats,
   onFillBots,
+  onSubBot,
+  onVacateSeat,
   onStartGame,
   onNextHand,
   onSummarySwap,
@@ -62,8 +66,37 @@ export default function GameTable({
     return Boolean(uid && speakingByUid?.[uid]);
   };
 
-  const voiceDotColor = (info) =>
-    info?.voice === 'live' ? 'bg-emerald-400' : info?.voice === 'muted' ? 'bg-rose-500' : 'bg-stone-500';
+  const getSeatConnInfo = (seat, info) => {
+    if (!info || !info.uid) return { status: 'empty', dotCls: 'bg-stone-500', label: 'Empty seat' };
+    if (info.isBot) return { status: 'bot', dotCls: 'bg-sky-400', label: 'AI Bot' };
+    const peerState = peerStatusByUid?.[info.uid];
+    if (seat === 'S' && !isSpectator) {
+      if (info.online === false) return { status: 'offline', dotCls: 'bg-rose-500', label: 'Offline' };
+      return { status: 'online', dotCls: 'bg-emerald-400', label: 'Online' };
+    }
+    if (info.online === false || peerState === 'failed' || peerState === 'closed') {
+      return { status: 'offline', dotCls: 'bg-rose-500', label: 'Disconnected / Left' };
+    }
+    if (peerState === 'disconnected' || peerState === 'connecting') {
+      return { status: 'reconnecting', dotCls: 'bg-amber-400 animate-pulse', label: 'Reconnecting...' };
+    }
+    return { status: 'online', dotCls: 'bg-emerald-400', label: 'Online (WebRTC)' };
+  };
+
+  const isSeatMuted = (seat, info) => {
+    if (!info || info.isBot || !info.uid) return false;
+    if (seat === 'S' && !isSpectator) return Boolean(isMuted);
+    return info.voice === 'muted';
+  };
+
+  const recoverySeats =
+    isHost && phase !== 'WAITING'
+      ? ['N', 'E', 'W'].filter((s) => {
+          const info = seats?.[s];
+          if (!info || !info.uid) return true;
+          return !info.isBot && info.online === false;
+        })
+      : [];
 
   const handleCardPress = (seat, card) => {
     onPlayCard(seat, card);
@@ -291,11 +324,20 @@ export default function GameTable({
               activeTurn('N') ? 'border-amber-400 gold-glow' : 'border-white/20'
             } ${isSpeakingSeat('N') ? 'speaking-ring' : ''}`}
           >
-            <span id="voice-ind-N" className={`w-2 h-2 rounded-full ${voiceDotColor(seats?.N)}`} />
+            <span
+              id="voice-ind-N"
+              title={getSeatConnInfo('N', seats?.N).label}
+              className={`w-2 h-2 rounded-full flex-shrink-0 ${getSeatConnInfo('N', seats?.N).dotCls}`}
+            />
             <span className="text-[10px] font-black text-amber-300">N</span>
             <span id="seat-name-N" className="text-[11px] font-bold text-white truncate max-w-[84px] sm:max-w-[120px]">
               {seats?.N?.name || 'Empty'}
             </span>
+            {isSeatMuted('N', seats?.N) && (
+              <span title="Mic muted" className="text-[9px] leading-none text-rose-300 flex-shrink-0">
+                🔇
+              </span>
+            )}
             {contract?.declarer === 'N' && (
               <span id="seat-role-N" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                 DECL
@@ -359,7 +401,11 @@ export default function GameTable({
                 activeTurn('W') ? 'border-amber-400 gold-glow' : 'border-white/20'
               } ${isSpeakingSeat('W') ? 'speaking-ring' : ''}`}
             >
-              <span id="voice-ind-W" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.W)}`} />
+              <span
+                id="voice-ind-W"
+                title={getSeatConnInfo('W', seats?.W).label}
+                className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${getSeatConnInfo('W', seats?.W).dotCls}`}
+              />
               <span className="text-[9px] sm:text-[10px] font-black text-amber-300">W</span>
               <span
                 id="seat-name-W"
@@ -369,6 +415,11 @@ export default function GameTable({
               >
                 {seats?.W?.name || 'Empty'}
               </span>
+              {isSeatMuted('W', seats?.W) && (
+                <span title="Mic muted" className="text-[9px] leading-none text-rose-300 flex-shrink-0">
+                  🔇
+                </span>
+              )}
               {contract?.declarer === 'W' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
@@ -390,12 +441,52 @@ export default function GameTable({
             isPlayPhase || phase === 'SUMMARY' ? 'col-span-6 sm:col-span-8' : 'col-span-8'
           } flex flex-col items-center justify-center z-30 relative min-h-0 max-h-full`}
         >
+          {recoverySeats.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap items-center justify-center gap-1 max-w-full px-1">
+              {recoverySeats.map((s) => {
+                const info = seats?.[s];
+                const isOffline = Boolean(info?.uid);
+                return (
+                  <div
+                    key={s}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/80 border border-rose-400/55 text-[10px] font-bold text-rose-100 shadow-lg"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 flex-shrink-0" />
+                    <span className="truncate max-w-[90px]">
+                      {isOffline ? `${info.name} offline` : `Seat ${s} open`}
+                    </span>
+                    {onSubBot && (
+                      <button
+                        type="button"
+                        onClick={() => onSubBot(s)}
+                        className="px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[9px]"
+                      >
+                        + Bot
+                      </button>
+                    )}
+                    {isOffline && onVacateSeat && (
+                      <button
+                        type="button"
+                        onClick={() => onVacateSeat(s)}
+                        className="px-1.5 py-0.5 rounded bg-stone-700 hover:bg-stone-600 text-stone-100 font-bold text-[9px]"
+                      >
+                        Vacate
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {phase === 'WAITING' && (
             <WaitingSeatsModal
               seats={seats}
               isHost={isHost}
+              peerStatusByUid={peerStatusByUid}
               onSwapSeats={onSwapSeats}
               onFillBots={onFillBots}
+              onVacateSeat={onVacateSeat}
               onStartGame={onStartGame}
             />
           )}
@@ -515,7 +606,11 @@ export default function GameTable({
                 activeTurn('E') ? 'border-amber-400 gold-glow' : 'border-white/20'
               } ${isSpeakingSeat('E') ? 'speaking-ring' : ''}`}
             >
-              <span id="voice-ind-E" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.E)}`} />
+              <span
+                id="voice-ind-E"
+                title={getSeatConnInfo('E', seats?.E).label}
+                className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${getSeatConnInfo('E', seats?.E).dotCls}`}
+              />
               <span className="text-[9px] sm:text-[10px] font-black text-amber-300">E</span>
               <span
                 id="seat-name-E"
@@ -525,6 +620,11 @@ export default function GameTable({
               >
                 {seats?.E?.name || 'Empty'}
               </span>
+              {isSeatMuted('E', seats?.E) && (
+                <span title="Mic muted" className="text-[9px] leading-none text-rose-300 flex-shrink-0">
+                  🔇
+                </span>
+              )}
               {contract?.declarer === 'E' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
@@ -570,11 +670,20 @@ export default function GameTable({
                 activeTurn('S') ? 'border-amber-400 gold-glow' : 'border-amber-400/50'
               } ${isSpeakingSeat('S') ? 'speaking-ring' : ''}`}
             >
-              <span id="voice-ind-S" className={`w-2 h-2 rounded-full ${voiceDotColor(seats?.S)}`} />
+              <span
+                id="voice-ind-S"
+                title={getSeatConnInfo('S', seats?.S).label}
+                className={`w-2 h-2 rounded-full flex-shrink-0 ${getSeatConnInfo('S', seats?.S).dotCls}`}
+              />
               <span className="text-[10px] font-black text-amber-300">S</span>
               <span id="seat-name-S" className="text-[11px] font-bold text-white truncate max-w-[70px] sm:max-w-[110px]">
                 {seats?.S?.name || 'Empty'}
               </span>
+              {isSeatMuted('S', seats?.S) && (
+                <span title="Mic muted" className="text-[9px] leading-none text-rose-300 flex-shrink-0">
+                  🔇
+                </span>
+              )}
               {contract?.declarer === 'S' && (
                 <span id="seat-role-S" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                   DECL
