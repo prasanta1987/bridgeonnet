@@ -60,6 +60,7 @@ function renderFormattedBid(bidText, isActiveTurn = false) {
 export default function BiddingBox({
   turn,
   dealer = 'N',
+  seats = {},
   bids = [],
   isSpectator,
   lastBidIndex,
@@ -138,23 +139,39 @@ export default function BiddingBox({
           </div>
         )}
 
-        {/* Column Headers */}
-        <div className="grid grid-cols-4 text-center items-center border-b border-white/15 pb-0.5">
-          {AUCTION_COLS.map((seat) => (
-            <div
-              key={seat}
-              className={`text-[10px] font-bold ${turn === seat ? 'text-amber-300' : 'text-stone-300'}`}
-            >
-              {AUCTION_LABELS[seat]}
-            </div>
-          ))}
+        {/* Column Headers: Seat Direction + Player Name */}
+        <div className="grid grid-cols-4 text-center items-center border-b border-white/15 pb-0.5 gap-0.5">
+          {AUCTION_COLS.map((seat) => {
+            const playerName = seats?.[seat]?.name || 'Empty';
+            const isTurn = turn === seat;
+            return (
+              <div
+                key={seat}
+                className={`min-w-0 flex flex-col items-center leading-[1.1] ${
+                  isTurn ? 'text-amber-300' : 'text-stone-300'
+                }`}
+              >
+                <span className="text-[9px] font-bold uppercase tracking-wide opacity-80">
+                  {AUCTION_LABELS[seat]}
+                </span>
+                <span
+                  className={`w-full truncate px-0.5 text-[10px] font-extrabold ${
+                    isTurn ? 'text-amber-200' : 'text-white/95'
+                  }`}
+                  title={playerName}
+                >
+                  {playerName}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Scrollable Bid Rounds */}
         <div
           ref={roundsScrollRef}
           id="bidding-history-rows"
-          className="max-h-[44px] sm:max-h-[54px] lg:max-h-[48px] overflow-y-auto pt-0.5 space-y-0.5"
+          className="max-h-[38px] sm:max-h-[46px] lg:max-h-[42px] overflow-y-auto pt-0.5 space-y-0.5"
         >
           {auctionRows.rows.map((row, rIdx) => (
             <div key={rIdx} className="grid grid-cols-4 text-center items-center text-[11px] sm:text-xs font-black">

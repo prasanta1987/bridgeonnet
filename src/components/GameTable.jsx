@@ -402,6 +402,7 @@ export default function GameTable({
             <BiddingBox
               turn={turn}
               dealer={dealer}
+              seats={seats}
               bids={bids}
               isSpectator={isSpectator}
               lastBidIndex={lastBidIndex}
