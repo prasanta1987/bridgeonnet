@@ -85,6 +85,7 @@ body {
   border: 1px solid #57534e;
   box-shadow: -2px 3px 7px rgba(0, 0, 0, 0.44), 0 1px 2px rgba(0, 0, 0, 0.22);
   border-radius: 7px;
+  overflow: hidden;
   transition: transform 0.15s cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 0.15s ease, filter 0.15s ease, margin 0.28s ease-out;
 }
 
@@ -225,6 +226,19 @@ body {
   }
   #game-view[data-phase='BIDDING'] #hand-container-S .classic-card {
     height: 78px !important;
+    padding: 4px !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-S .card-corner-rank {
+    font-size: 16px !important;
+    line-height: 0.9 !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-S .card-corner-pip {
+    font-size: 13px !important;
+    line-height: 0.9 !important;
+  }
+  #game-view[data-phase='BIDDING'] #hand-container-S .card-center-pip {
+    font-size: 38px !important;
+    top: 68% !important;
   }
   #bidding-you-badge {
     display: none !important;
