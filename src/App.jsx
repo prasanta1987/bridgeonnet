@@ -262,7 +262,7 @@ export default function App() {
               <span className="w-6 h-6 rounded-md bg-gradient-to-b from-amber-300 to-amber-600 text-slate-950 font-black text-xs flex items-center justify-center shadow">
                 ♠
               </span>
-              <span className="text-xs sm:text-sm font-black text-amber-200 tracking-tight whitespace-nowrap">Grand Slam Bridge</span>
+              <span className="text-xm sm:text-xl font-black text-amber-200 tracking-tight whitespace-nowrap">Grand Slam Bridge</span>
             </div>
           )}
 

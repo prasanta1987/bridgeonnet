@@ -20,8 +20,6 @@ export default function GameTable({
     w: window.innerWidth,
     h: window.innerHeight
   }));
-  const [selectedCardKey, setSelectedCardKey] = useState(null);
-  const [reviewMode, setReviewMode] = useState(false);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -50,11 +48,6 @@ export default function GameTable({
     scores
   } = viewState;
 
-  useEffect(() => {
-    setSelectedCardKey(null);
-    if (phase !== 'SUMMARY') setReviewMode(false);
-  }, [turn, phase, currentTrick?.length]);
-
   const vw = viewport.w;
   const vh = viewport.h;
   const isPlayPhase = phase === 'PLAYING' || phase === 'DUMMY';
@@ -71,13 +64,7 @@ export default function GameTable({
   const voiceDotColor = (info) =>
     info?.voice === 'live' ? 'bg-emerald-400' : info?.voice === 'muted' ? 'bg-rose-500' : 'bg-stone-500';
 
-  const handleCardPress = (seat, card, isTouch = false) => {
-    const key = `${seat}-${card.suit}-${card.rank}`;
-    if (isTouch && selectedCardKey !== key) {
-      setSelectedCardKey(key);
-      return;
-    }
-    setSelectedCardKey(null);
+  const handleCardPress = (seat, card) => {
     onPlayCard(seat, card);
   };
 
@@ -92,9 +79,12 @@ export default function GameTable({
     const canPlay = isPlayPhase && trickInProgress && turn === seat && localControlsSeat;
     const hasLead = leadSuit ? cards.some((c) => c.suit === leadSuit) : false;
 
+    const playableFlags = cards.map((c) => canPlay && (!leadSuit || !hasLead || c.suit === leadSuit));
+    const playableCount = playableFlags.filter(Boolean).length;
+    const hasSplit = canPlay && playableCount > 0 && playableCount < cards.length;
+
     if (isSide) {
-      const isGameComplete = phase === 'SUMMARY';
-      const isStretched = isGameComplete || reviewMode;
+      const isStretched = phase === 'SUMMARY';
       const maxSideH = isStretched
         ? Math.max(220, vh - (vh < 620 ? 235 : 275))
         : Math.max(175, vh - (vh < 620 ? 305 : 355));
@@ -119,30 +109,57 @@ export default function GameTable({
         ));
       }
 
-      // Sideways Dummy: tightly stacked during active play; stretches smoothly on Summary / Play Review
+      // Sideways Dummy: tightly stacked during play; spreads playable cards & shrinks non-playable when Declarer acts
       const sideCardH = isStretched ? (vh < 620 ? 48 : 56) : vh < 620 ? 44 : vh < 760 ? 50 : 56;
+      const playCardH = sideCardH + 8;
+      const shrunkCardH = Math.max(32, sideCardH - 10);
       const targetSpan = isStretched ? maxSideH : Math.min(maxSideH, cards.length * 22 + 24);
-      const sideOverlap =
+      const defaultOverlap =
         cards.length > 1
           ? Math.min(isStretched ? -8 : -22, Math.floor((targetSpan - sideCardH) / (cards.length - 1)) - sideCardH)
           : 0;
 
+      let sidePlayStep = 0;
+      let sideUnplayStep = 0;
+      if (hasSplit && cards.length > 1) {
+        const lastH = playableFlags[cards.length - 1] ? playCardH : shrunkCardH;
+        const avail = Math.max(120, maxSideH - lastH);
+        const playSteps = playableFlags.slice(0, -1).filter(Boolean).length;
+        const unplaySteps = cards.length - 1 - playSteps;
+        const minUnplayStep = 13;
+        const maxPlayBudget = Math.max(playSteps * 22, avail - unplaySteps * minUnplayStep);
+        sidePlayStep = playSteps > 0 ? Math.min(playCardH - 4, Math.floor(maxPlayBudget / playSteps)) : 0;
+        sideUnplayStep =
+          unplaySteps > 0
+            ? Math.min(shrunkCardH - 8, Math.max(minUnplayStep, Math.floor((avail - playSteps * sidePlayStep) / unplaySteps)))
+            : 0;
+      }
+
       return cards.map((card, idx) => {
-        const ok = canPlay && (!leadSuit || !hasLead || card.suit === leadSuit);
+        const ok = playableFlags[idx];
         const key = `${seat}-${card.suit}-${card.rank}`;
+        const cardH = hasSplit ? (ok ? playCardH : shrunkCardH) : sideCardH;
+        const prevH = idx > 0 ? (hasSplit ? (playableFlags[idx - 1] ? playCardH : shrunkCardH) : sideCardH) : 0;
+        const marginTopVal =
+          idx === 0
+            ? undefined
+            : hasSplit
+              ? `${(playableFlags[idx - 1] ? sidePlayStep : sideUnplayStep) - prevH}px`
+              : `${defaultOverlap}px`;
         return (
           <PlayingCard
             key={key}
             card={card}
             faceUp
             playable={ok}
+            expanded={hasSplit && ok}
+            shrunk={hasSplit && !ok}
             sideFace={seat}
-            selected={selectedCardKey === key}
             canClick={canPlay}
-            onClick={canPlay ? (c, isTouch) => handleCardPress(seat, c, isTouch) : undefined}
+            onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
             style={{
-              height: `${sideCardH}px`,
-              marginTop: idx > 0 ? `${sideOverlap}px` : undefined,
+              height: `${cardH}px`,
+              marginTop: marginTopVal,
               zIndex: idx + 1
             }}
           />
@@ -150,27 +167,55 @@ export default function GameTable({
       });
     }
 
-    // Dynamic exact overlap so 13 cards always fit inside viewport width on mobile, tablet, and PC
-    const cardW = isSouth ? (vw < 640 ? 54 : vw < 1024 ? 66 : 74) : vw < 640 ? 48 : 56;
-    const maxRowW = isSouth ? Math.min(vw - 16, 760) : Math.min(vw - 16, 560);
-    const overlap =
-      cards.length > 1 ? Math.min(-10, Math.floor((maxRowW - cardW) / (cards.length - 1)) - cardW) : 0;
+    // Dynamic exact overlap so 13 cards always fit inside viewport width on mobile, tablet, and PC;
+    // when some cards are playable and others aren't, widen playable cards and shrink non-playable cards!
+    const baseW = isSouth ? (vw < 640 ? 54 : vw < 1024 ? 66 : 74) : vw < 640 ? 48 : 56;
+    const playW = isSouth ? (vw < 640 ? 60 : vw < 1024 ? 72 : 80) : vw < 640 ? 54 : 62;
+    const shrunkW = isSouth ? (vw < 640 ? 42 : vw < 1024 ? 50 : 56) : vw < 640 ? 36 : 44;
+    const maxRowW = isSouth ? Math.min(vw - 14, 780) : Math.min(vw - 14, 580);
+
+    const defaultOverlap =
+      cards.length > 1 ? Math.min(-10, Math.floor((maxRowW - baseW) / (cards.length - 1)) - baseW) : 0;
+
+    let horizPlayStep = 0;
+    let horizUnplayStep = 0;
+    if (hasSplit && cards.length > 1) {
+      const lastW = playableFlags[cards.length - 1] ? playW : shrunkW;
+      const avail = Math.max(180, maxRowW - lastW);
+      const playSteps = playableFlags.slice(0, -1).filter(Boolean).length;
+      const unplaySteps = cards.length - 1 - playSteps;
+      const minUnplayStep = isSouth ? 16 : 13;
+      const maxPlayBudget = Math.max(playSteps * 26, avail - unplaySteps * minUnplayStep);
+      horizPlayStep = playSteps > 0 ? Math.min(playW - 2, Math.floor(maxPlayBudget / playSteps)) : 0;
+      horizUnplayStep =
+        unplaySteps > 0
+          ? Math.min(shrunkW - 6, Math.max(minUnplayStep, Math.floor((avail - playSteps * horizPlayStep) / unplaySteps)))
+          : 0;
+    }
 
     return cards.map((card, idx) => {
-      const ok = canPlay && (!leadSuit || !hasLead || card.suit === leadSuit);
+      const ok = playableFlags[idx];
       const key = `${seat}-${card.suit}-${card.rank}`;
+      const prevW = idx > 0 ? (hasSplit ? (playableFlags[idx - 1] ? playW : shrunkW) : baseW) : 0;
+      const marginLeftVal =
+        idx === 0
+          ? undefined
+          : hasSplit
+            ? `${(playableFlags[idx - 1] ? horizPlayStep : horizUnplayStep) - prevW}px`
+            : `${defaultOverlap}px`;
       return (
         <PlayingCard
           key={key}
           card={card}
           faceUp={faceUp}
           playable={ok}
+          expanded={hasSplit && ok}
+          shrunk={hasSplit && !ok}
           isSouth={isSouth}
           small={!isSouth}
-          selected={selectedCardKey === key}
           canClick={canPlay}
-          onClick={canPlay ? (c, isTouch) => handleCardPress(seat, c, isTouch) : undefined}
-          style={{ marginLeft: idx > 0 ? `${overlap}px` : undefined, zIndex: idx + 1 }}
+          onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
+          style={{ marginLeft: marginLeftVal, zIndex: idx + 1 }}
         />
       );
     });
@@ -193,23 +238,49 @@ export default function GameTable({
         ? 'text-purple-300'
         : 'text-sky-200';
 
+  const renderContractPill = (extraCls = '') => {
+    if (!contract) return null;
+    const isSideSeat = contract.declarer === 'W' || contract.declarer === 'E';
+    const isNT = contract.denom === 'NT';
+    return (
+      <div
+        id="hud-contract"
+        className={`${extraCls} ${
+          isSideSeat ? 'px-1 py-2' : 'px-2.5 py-0.5'
+        } rounded-full bg-black/55 border border-amber-400/35 text-[10px] sm:text-[11px] font-black text-white shadow flex items-center gap-1 whitespace-nowrap flex-shrink-0`}
+      >
+        <span className="text-stone-300 font-bold">Contract:</span>
+        <span className="inline-flex items-center gap-0.5 leading-none">
+          <span>{contract.level}</span>
+          <span className={`${contractSuitColor} ${isNT ? 'text-[10px] sm:text-[11px] font-black' : 'text-[13px] sm:text-[14px] leading-none'}`}>
+            {SUIT_SYMBOLS[contract.denom]}
+          </span>
+        </span>
+        {(contract.redoubled || contract.doubled) && (
+          <span className="text-amber-300">{contract.redoubled ? 'XX' : 'X'}</span>
+        )}
+        <span className="text-amber-300">{contract.declarer}</span>
+      </div>
+    );
+  };
+
   return (
     <main
       id="game-view"
       data-phase={phase}
-      onClick={() => {
-        if (selectedCardKey) setSelectedCardKey(null);
-      }}
       className="flex-1 flex flex-col justify-between relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto"
     >
-      {/* NORTH HAND & SEAT BADGE + CENTERED CONTRACT PILL (Top) */}
-      <div className="flex flex-col items-center z-20 pt-0.5 flex-shrink-0 px-1 w-full">
+      {/* NORTH HAND & SEAT BADGE (+ CONTRACT PILL WHEN N IS DECLARER OR DURING BIDDING) */}
+      <div className="flex flex-col items-center z-20 pt-2 sm:pt-2.5 flex-shrink-0 px-1 w-full">
         {phase !== 'WAITING' && (
-          <div id="hand-container-N" className="flex justify-center items-center h-[58px] sm:h-[72px] lg:h-[80px] w-full">
+          <div
+            id="hand-container-N"
+            className="flex justify-center items-start h-[72px] sm:h-[88px] lg:h-[96px] pt-1 pb-2.5 w-full overflow-visible"
+          >
             {renderHand('N')}
           </div>
         )}
-        <div className="mt-1.5 sm:mt-2 flex flex-col items-center gap-1">
+        <div className="mt-1 sm:mt-1.5 flex flex-col items-center gap-1">
           <div
             id="seat-badge-N"
             className={`flex items-center gap-1.5 bg-black/55 border rounded-full px-2.5 py-0.5 shadow transition ${
@@ -233,26 +304,16 @@ export default function GameTable({
             )}
           </div>
 
-          {phase !== 'WAITING' && (
+          {phase === 'BIDDING' && !contract && (
             <div
               id="hud-contract"
               className="px-2.5 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] sm:text-[11px] font-black text-white shadow flex items-center gap-1 whitespace-nowrap"
             >
               <span className="text-stone-300 font-bold">Contract:</span>
-              {contract ? (
-                <>
-                  <span>{contract.level}</span>
-                  <span className={`${contractSuitColor} text-[16px]`} >{SUIT_SYMBOLS[contract.denom]}</span>
-                  {(contract.redoubled || contract.doubled) && (
-                    <span className="text-amber-300">{contract.redoubled ? 'XX' : 'X'}</span>
-                  )}
-                  <span className="text-amber-300">{contract.declarer}</span>
-                </>
-              ) : (
-                <span className="text-amber-300">Bidding</span>
-              )}
+              <span className="text-amber-300">Bidding</span>
             </div>
           )}
+          {phase !== 'WAITING' && contract?.declarer === 'N' && renderContractPill()}
         </div>
       </div>
 
@@ -283,31 +344,39 @@ export default function GameTable({
               {renderHand('W')}
             </div>
           )}
-          <div
-            id="seat-badge-W"
-            className={`${
-              phase !== 'WAITING'
-                ? 'vertical-seat-west flex-row gap-1.5 px-1 py-2.5 rounded-full'
-                : 'ml-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
-            } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
-              activeTurn('W') ? 'border-amber-400 gold-glow' : 'border-white/20'
-            } ${isSpeakingSeat('W') ? 'speaking-ring' : ''}`}
-          >
-            <span id="voice-ind-W" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.W)}`} />
-            <span className="text-[9px] sm:text-[10px] font-black text-amber-300">W</span>
-            <span
-              id="seat-name-W"
-              className={`text-[10px] sm:text-xs font-bold text-white truncate ${
-                phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
-              }`}
+          <div className="flex flex-col items-center justify-center gap-1.5 flex-shrink-0">
+            <div
+              id="seat-badge-W"
+              className={`${
+                phase !== 'WAITING'
+                  ? 'vertical-seat-west flex-row gap-1.5 px-1 py-2.5 rounded-full'
+                  : 'ml-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
+              } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
+                activeTurn('W') ? 'border-amber-400 gold-glow' : 'border-white/20'
+              } ${isSpeakingSeat('W') ? 'speaking-ring' : ''}`}
             >
-              {seats?.W?.name || 'Empty'}
-            </span>
-            {contract?.dummy === 'W' && (
-              <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
-                DUM
+              <span id="voice-ind-W" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.W)}`} />
+              <span className="text-[9px] sm:text-[10px] font-black text-amber-300">W</span>
+              <span
+                id="seat-name-W"
+                className={`text-[10px] sm:text-xs font-bold text-white truncate ${
+                  phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
+                }`}
+              >
+                {seats?.W?.name || 'Empty'}
               </span>
-            )}
+              {contract?.declarer === 'W' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
+                  DECL
+                </span>
+              )}
+              {contract?.dummy === 'W' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
+                  DUM
+                </span>
+              )}
+            </div>
+            {phase !== 'WAITING' && contract?.declarer === 'W' && renderContractPill('vertical-seat-west')}
           </div>
         </div>
 
@@ -408,7 +477,6 @@ export default function GameTable({
                       cumulativeScore: [scores?.NS ?? 0, scores?.EW ?? 0]
                     }
               }
-              onReviewModeChange={setReviewMode}
               onSwapSeatsPhase={onSummarySwap}
               onContinue={onNextHand}
             />
@@ -430,31 +498,39 @@ export default function GameTable({
               {renderHand('E')}
             </div>
           )}
-          <div
-            id="seat-badge-E"
-            className={`${
-              phase !== 'WAITING'
-                ? 'vertical-seat-east flex-row gap-1.5 px-1 py-2.5 rounded-full'
-                : 'mr-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
-            } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
-              activeTurn('E') ? 'border-amber-400 gold-glow' : 'border-white/20'
-            } ${isSpeakingSeat('E') ? 'speaking-ring' : ''}`}
-          >
-            <span id="voice-ind-E" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.E)}`} />
-            <span className="text-[9px] sm:text-[10px] font-black text-amber-300">E</span>
-            <span
-              id="seat-name-E"
-              className={`text-[10px] sm:text-xs font-bold text-white truncate ${
-                phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
-              }`}
+          <div className="flex flex-col items-center justify-center gap-1.5 flex-shrink-0">
+            <div
+              id="seat-badge-E"
+              className={`${
+                phase !== 'WAITING'
+                  ? 'vertical-seat-east flex-row gap-1.5 px-1 py-2.5 rounded-full'
+                  : 'mr-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
+              } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
+                activeTurn('E') ? 'border-amber-400 gold-glow' : 'border-white/20'
+              } ${isSpeakingSeat('E') ? 'speaking-ring' : ''}`}
             >
-              {seats?.E?.name || 'Empty'}
-            </span>
-            {contract?.dummy === 'E' && (
-              <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
-                DUM
+              <span id="voice-ind-E" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.E)}`} />
+              <span className="text-[9px] sm:text-[10px] font-black text-amber-300">E</span>
+              <span
+                id="seat-name-E"
+                className={`text-[10px] sm:text-xs font-bold text-white truncate ${
+                  phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
+                }`}
+              >
+                {seats?.E?.name || 'Empty'}
               </span>
-            )}
+              {contract?.declarer === 'E' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
+                  DECL
+                </span>
+              )}
+              {contract?.dummy === 'E' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
+                  DUM
+                </span>
+              )}
+            </div>
+            {phase !== 'WAITING' && contract?.declarer === 'E' && renderContractPill('vertical-seat-east')}
           </div>
         </div>
       </div>
@@ -479,8 +555,9 @@ export default function GameTable({
             )}
           </div>
 
-          {/* Center: South Seat Badge */}
-          <div className="justify-self-center">
+          {/* Center: Contract (if S is declarer) + South Seat Badge */}
+          <div className="justify-self-center flex flex-col items-center gap-1">
+            {phase !== 'WAITING' && contract?.declarer === 'S' && renderContractPill()}
             <div
               id="seat-badge-S"
               className={`flex items-center gap-1.5 bg-black/75 border rounded-full px-3 py-0.5 shadow transition ${
@@ -520,7 +597,7 @@ export default function GameTable({
           </div>
         </div>
         {phase !== 'WAITING' && (
-          <div id="hand-container-S" className="flex justify-center items-end h-[88px] sm:h-[108px] lg:h-[118px] w-full">
+          <div id="hand-container-S" className="flex justify-center items-end h-[96px] sm:h-[116px] lg:h-[126px] pt-3.5 sm:pt-4 w-full">
             {renderHand('S')}
           </div>
         )}

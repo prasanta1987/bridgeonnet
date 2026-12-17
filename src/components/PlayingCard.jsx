@@ -1,26 +1,37 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
 
 export default function PlayingCard({
   card,
   faceUp = true,
   playable = false,
+  expanded = false,
+  shrunk = false,
   isSouth = false,
   small = false,
   sideFace = null, // 'W' | 'E' | null — sideways edge-stacked Dummy card
-  selected = false,
   canClick = false,
   onClick,
   style
 }) {
-  const lastPointerTypeRef = useRef(null);
-
   const sizeCls = sideFace
-    ? 'w-[48px] sm:w-[58px]'
+    ? expanded
+      ? 'w-[54px] sm:w-[64px]'
+      : shrunk
+        ? 'w-[42px] sm:w-[50px]'
+        : 'w-[48px] sm:w-[58px]'
     : small
-      ? 'w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem]'
+      ? shrunk
+        ? 'w-9 h-[3.5rem] sm:w-11 sm:h-[4.2rem]'
+        : expanded
+          ? 'w-[54px] h-[4.6rem] sm:w-[62px] sm:h-[5.4rem]'
+          : 'w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem]'
       : isSouth
-        ? 'w-[54px] h-[88px] sm:w-[66px] sm:h-[106px] lg:w-[74px] lg:h-[116px]'
+        ? expanded
+          ? 'w-[60px] h-[94px] sm:w-[72px] sm:h-[112px] lg:w-[80px] lg:h-[122px]'
+          : shrunk
+            ? 'w-[42px] h-[76px] sm:w-[50px] sm:h-[92px] lg:w-[56px] lg:h-[100px]'
+            : 'w-[54px] h-[88px] sm:w-[66px] sm:h-[106px] lg:w-[74px] lg:h-[116px]'
         : 'w-11 h-[4.1rem] sm:w-13 sm:h-[5rem]';
 
   if (!faceUp) {
@@ -30,21 +41,10 @@ export default function PlayingCard({
   const colorCls = SUIT_COLORS[card.suit] || 'text-slate-950';
   const interactiveCls = playable ? 'playable' : canClick ? 'unplayable' : '';
 
-  const handlePointerDown = (e) => {
-    if (!playable) return;
-    lastPointerTypeRef.current = e.pointerType || null;
-  };
-
   const handleClick = (e) => {
     if (!playable || !onClick) return;
     e.stopPropagation();
-    const ptr =
-      lastPointerTypeRef.current ||
-      e.nativeEvent?.pointerType ||
-      (window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse');
-    lastPointerTypeRef.current = null;
-    const isTouch = ptr === 'touch' || ptr === 'pen';
-    onClick(card, isTouch);
+    onClick(card);
   };
 
   const isTen = card.rank === '10';
@@ -59,11 +59,8 @@ export default function PlayingCard({
     return (
       <div
         style={style}
-        onPointerDown={playable ? handlePointerDown : undefined}
         onClick={playable && onClick ? handleClick : undefined}
-        className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls} ${
-          selected ? 'selected-lift' : ''
-        }`}
+        className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls}`}
       >
         {/* Top visible strip with clear inner padding so Suit & Rank sit comfortably inside card border */}
         <div
@@ -102,11 +99,8 @@ export default function PlayingCard({
   return (
     <div
       style={style}
-      onPointerDown={playable ? handlePointerDown : undefined}
       onClick={playable && onClick ? handleClick : undefined}
-      className={`classic-card ${sizeCls} flex-shrink-0 relative ${cardPadCls} select-none ${interactiveCls} ${
-        selected ? 'selected-lift' : ''
-      }`}
+      className={`classic-card ${sizeCls} flex-shrink-0 relative ${cardPadCls} select-none ${interactiveCls}`}
     >
       <div className={`flex flex-col items-center w-5 sm:w-6 leading-none ${colorCls}`}>
         <span

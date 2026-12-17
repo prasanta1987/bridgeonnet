@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 export default function DuplicateScorecardModal({
   isOpen = true,
@@ -13,31 +13,10 @@ export default function DuplicateScorecardModal({
     boardScore: [0, 0],
     cumulativeScore: [0, 0]
   },
-  onReviewModeChange,
   onSwapSeatsPhase,
   onContinue
 }) {
-  const [reviewHidden, setReviewHidden] = useState(false);
-
   if (!isOpen) return null;
-
-  const setReview = (hidden) => {
-    setReviewHidden(hidden);
-    if (onReviewModeChange) onReviewModeChange(hidden);
-  };
-
-  if (reviewHidden) {
-    return (
-      <button
-        type="button"
-        id="btn-show-scorecard"
-        onClick={() => setReview(false)}
-        className="fixed bottom-28 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs border border-amber-200 shadow-lg cursor-pointer transition"
-      >
-        Show Scorecard
-      </button>
-    );
-  }
 
   const rows = [
     ['Trick Score', score.trickScore],
@@ -85,43 +64,26 @@ export default function DuplicateScorecardModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 mt-3.5">
-          <button
-            type="button"
-            id="btn-play-review"
-            onClick={() => setReview(true)}
-            className="py-2.5 rounded-lg bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200 text-white font-black text-xs tracking-wide cursor-pointer transition"
-          >
-            PLAY REVIEW
-          </button>
+        <div className={`grid ${onSwapSeatsPhase ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 mt-3.5`}>
+          {onSwapSeatsPhase && (
+            <button
+              type="button"
+              id="btn-summary-swap"
+              onClick={onSwapSeatsPhase}
+              className="py-2.5 rounded-lg bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200 text-white font-black text-xs tracking-wide cursor-pointer transition"
+            >
+              ⇄ CHANGE SEATS
+            </button>
+          )}
           <button
             type="button"
             id="btn-next-hand"
-            onClick={() => {
-              setReviewHidden(false);
-              if (onReviewModeChange) onReviewModeChange(false);
-              if (onContinue) onContinue();
-            }}
+            onClick={onContinue}
             className="py-2.5 rounded-lg bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 hover:to-emerald-600 border border-emerald-200 text-white font-black text-xs tracking-wide cursor-pointer transition"
           >
             CONTINUE
           </button>
         </div>
-
-        {onSwapSeatsPhase && (
-          <button
-            type="button"
-            id="btn-summary-swap"
-            onClick={() => {
-              setReviewHidden(false);
-              if (onReviewModeChange) onReviewModeChange(false);
-              onSwapSeatsPhase();
-            }}
-            className="w-full mt-2 py-1.5 rounded-lg bg-black/35 hover:bg-black/50 border border-amber-300/25 text-amber-200 font-bold text-[11px] transition"
-          >
-            ⇄ Change Seats
-          </button>
-        )}
       </div>
     </div>
   );

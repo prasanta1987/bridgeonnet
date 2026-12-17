@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { BID_DENOMS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import { BID_DENOMS, SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
 
 // Row-major order matching Classic Mobile UI: Clubs, Diamonds, Hearts, Spades, NT
 const ROW_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
@@ -111,8 +111,12 @@ export default function BiddingBox({
           }}
           className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5 leading-none`}
         >
-          <span className="text-[12px] sm:text-[13px] font-black">{lvl}</span>
-          <span className={denom === 'NT' ? 'text-[11px] sm:text-xs font-black' : 'text-[15px] sm:text-[17px] leading-none'}>
+          <span className="text-[12px] sm:text-[13px] font-black text-slate-900">{lvl}</span>
+          <span
+            className={`${
+              denom === 'NT' ? 'text-[11px] sm:text-xs font-black' : 'text-[15px] sm:text-[17px] leading-none'
+            } ${SUIT_COLORS[denom]}`}
+          >
             {SUIT_SYMBOLS[denom]}
           </span>
         </button>
