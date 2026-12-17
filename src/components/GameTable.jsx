@@ -268,10 +268,14 @@ export default function GameTable({
           </div>
         )}
 
-        {/* WEST VERTICAL STACK (Flush Left Edge; badge sits beside stack during play) */}
+        {/* WEST VERTICAL STACK (Flush Left Edge; 90-deg vertical badge in all dealt phases) */}
         <div
           className={`${
-            isPlayPhase || phase === 'SUMMARY' ? 'col-span-3 sm:col-span-2 flex-row items-center gap-1' : 'col-span-2 flex-col items-start'
+            phase === 'BIDDING'
+              ? 'col-span-2 flex-row items-center gap-0.5'
+              : isPlayPhase || phase === 'SUMMARY'
+                ? 'col-span-3 sm:col-span-2 flex-row items-center gap-1'
+                : 'col-span-2 flex-col items-start'
           } flex justify-start z-10 min-h-0 pl-0`}
         >
           {phase !== 'WAITING' && (
@@ -282,20 +286,27 @@ export default function GameTable({
           <div
             id="seat-badge-W"
             className={`${
-              isPlayPhase || phase === 'SUMMARY' ? 'flex-col gap-0.5 px-1.5 py-1 rounded-xl' : 'ml-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
+              phase !== 'WAITING'
+                ? 'vertical-seat-west flex-row gap-1.5 px-1 py-2.5 rounded-full'
+                : 'ml-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
             } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
               activeTurn('W') ? 'border-amber-400 gold-glow' : 'border-white/20'
             } ${isSpeakingSeat('W') ? 'speaking-ring' : ''}`}
           >
-            <div className="flex items-center gap-1">
-              <span id="voice-ind-W" className={`w-1.5 h-1.5 rounded-full ${voiceDotColor(seats?.W)}`} />
-              <span className="text-[9px] sm:text-[10px] font-black text-amber-300">W</span>
-            </div>
-            <span id="seat-name-W" className="text-[10px] sm:text-xs font-bold text-white truncate max-w-[46px] sm:max-w-[78px]">
+            <span id="voice-ind-W" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.W)}`} />
+            <span className="text-[9px] sm:text-[10px] font-black text-amber-300">W</span>
+            <span
+              id="seat-name-W"
+              className={`text-[10px] sm:text-xs font-bold text-white truncate ${
+                phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
+              }`}
+            >
               {seats?.W?.name || 'Empty'}
             </span>
             {contract?.dummy === 'W' && (
-              <span className="text-[8px] px-1 rounded bg-emerald-600 text-white font-extrabold">DUM</span>
+              <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
+                DUM
+              </span>
             )}
           </div>
         </div>
@@ -404,10 +415,14 @@ export default function GameTable({
           )}
         </div>
 
-        {/* EAST VERTICAL STACK (Flush Right Edge; badge sits beside stack during play) */}
+        {/* EAST VERTICAL STACK (Flush Right Edge; 90-deg vertical badge in all dealt phases) */}
         <div
           className={`${
-            isPlayPhase || phase === 'SUMMARY' ? 'col-span-3 sm:col-span-2 flex-row-reverse items-center gap-1' : 'col-span-2 flex-col items-end'
+            phase === 'BIDDING'
+              ? 'col-span-2 flex-row-reverse items-center gap-0.5'
+              : isPlayPhase || phase === 'SUMMARY'
+                ? 'col-span-3 sm:col-span-2 flex-row-reverse items-center gap-1'
+                : 'col-span-2 flex-col items-end'
           } flex justify-start z-10 min-h-0 pr-0`}
         >
           {phase !== 'WAITING' && (
@@ -418,20 +433,27 @@ export default function GameTable({
           <div
             id="seat-badge-E"
             className={`${
-              isPlayPhase || phase === 'SUMMARY' ? 'flex-col gap-0.5 px-1.5 py-1 rounded-xl' : 'mr-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
+              phase !== 'WAITING'
+                ? 'vertical-seat-east flex-row gap-1.5 px-1 py-2.5 rounded-full'
+                : 'mr-1 mb-1 flex-row gap-1 px-1.5 sm:px-2 py-0.5 rounded-full order-first'
             } flex items-center bg-black/60 border shadow transition flex-shrink-0 ${
               activeTurn('E') ? 'border-amber-400 gold-glow' : 'border-white/20'
             } ${isSpeakingSeat('E') ? 'speaking-ring' : ''}`}
           >
-            <div className="flex items-center gap-1">
-              <span id="voice-ind-E" className={`w-1.5 h-1.5 rounded-full ${voiceDotColor(seats?.E)}`} />
-              <span className="text-[9px] sm:text-[10px] font-black text-amber-300">E</span>
-            </div>
-            <span id="seat-name-E" className="text-[10px] sm:text-xs font-bold text-white truncate max-w-[46px] sm:max-w-[78px]">
+            <span id="voice-ind-E" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${voiceDotColor(seats?.E)}`} />
+            <span className="text-[9px] sm:text-[10px] font-black text-amber-300">E</span>
+            <span
+              id="seat-name-E"
+              className={`text-[10px] sm:text-xs font-bold text-white truncate ${
+                phase !== 'WAITING' ? 'max-h-[88px] sm:max-h-[115px]' : 'max-w-[46px] sm:max-w-[78px]'
+              }`}
+            >
               {seats?.E?.name || 'Empty'}
             </span>
             {contract?.dummy === 'E' && (
-              <span className="text-[8px] px-1 rounded bg-emerald-600 text-white font-extrabold">DUM</span>
+              <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
+                DUM
+              </span>
             )}
           </div>
         </div>

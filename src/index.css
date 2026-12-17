@@ -265,6 +265,18 @@ body {
   animation: pulse-ring 1.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
 }
 
+/* 90-degree vertical side seat badges aligned with West & East card stacks */
+.vertical-seat-west {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.vertical-seat-east {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+}
+
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.85); }
   70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
