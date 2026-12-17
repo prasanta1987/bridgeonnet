@@ -237,6 +237,8 @@ export function determineTrickWinner(trick, denom) {
 export function calculateBridgeScore(contract, tricksWon, vulnerability, seats) {
   const declSide = partnershipOf(contract.declarer);
   const defSide = declSide === 'NS' ? 'EW' : 'NS';
+  const declIdx = declSide === 'NS' ? 0 : 1;
+  const defIdx = defSide === 'NS' ? 0 : 1;
   const isVul = vulnerability === 'Both' || vulnerability === declSide;
   const taken = tricksWon[declSide] || 0;
   const target = 6 + contract.level;
@@ -246,6 +248,10 @@ export function calculateBridgeScore(contract, tricksWon, vulnerability, seats) 
     contract.redoubled ? 'XX' : contract.doubled ? 'X' : ''
   }`;
   const declarerName = seats?.[contract.declarer]?.name || contract.declarer;
+  const vulTag = isVul ? 'Vul' : 'Non-Vul';
+  const diffTag = diff === 0 ? 'Made' : diff > 0 ? `+${diff}` : `${diff}`;
+
+  const pair = (sideIdx, val) => (sideIdx === 0 ? [val, 0] : [0, val]);
 
   if (diff >= 0) {
     let baseTrickPts = 0;
@@ -281,8 +287,23 @@ export function calculateBridgeScore(contract, tricksWon, vulnerability, seats) 
       awardSide: declSide,
       points: total,
       headline: `${declarerName} Made ${contractStr} ${diff > 0 ? `+${diff}` : ''}!`.trim(),
-      details: `${declarerName} took ${taken} tricks (+${total} pts to ${teamLabel}${isVul ? ', Vul' : ''}).`,
-      logLine: `Result: ${contractStr} by ${declarerName} ${suffix} (+${total} to ${declSide}).`
+      details: `${declarerName} took ${taken} tricks (+${total} pts to ${teamLabel}, ${vulTag}).`,
+      logLine: `Result: ${contractStr} by ${declarerName} ${suffix} (+${total} to ${declSide}).`,
+      breakdown: {
+        contractStr,
+        declarerSeat: contract.declarer,
+        isVul,
+        taken,
+        diff,
+        headerSuffix: `${contractStr} ${contract.declarer} (${vulTag}) — ${taken} Tricks (${diffTag})`,
+        trickScore: pair(declIdx, trickPts),
+        overtricks: pair(declIdx, overtrickPts),
+        gameBonus: pair(declIdx, gameOrPartBonus),
+        slamBonus: pair(declIdx, slamBonus),
+        doubleBonus: pair(declIdx, insultBonus),
+        undertricks: [0, 0],
+        boardScore: pair(declIdx, total)
+      }
     };
   }
 
@@ -306,8 +327,23 @@ export function calculateBridgeScore(contract, tricksWon, vulnerability, seats) 
     awardSide: defSide,
     points: penalty,
     headline: `${contractStr} Down ${under}!`,
-    details: `${declarerName} took ${taken}/${target} tricks (+${penalty} pts to ${teamLabel}${isVul ? ', Vul' : ''}).`,
-    logLine: `Result: ${contractStr} by ${declarerName} down ${under} (+${penalty} to ${defSide}).`
+    details: `${declarerName} took ${taken}/${target} tricks (+${penalty} pts to ${teamLabel}, ${vulTag}).`,
+    logLine: `Result: ${contractStr} by ${declarerName} down ${under} (+${penalty} to ${defSide}).`,
+    breakdown: {
+      contractStr,
+      declarerSeat: contract.declarer,
+      isVul,
+      taken,
+      diff,
+      headerSuffix: `${contractStr} ${contract.declarer} (${vulTag}) — ${taken} Tricks (${diffTag})`,
+      trickScore: [0, 0],
+      overtricks: [0, 0],
+      gameBonus: [0, 0],
+      slamBonus: [0, 0],
+      doubleBonus: [0, 0],
+      undertricks: pair(defIdx, penalty),
+      boardScore: pair(defIdx, penalty)
+    }
   };
 }
 

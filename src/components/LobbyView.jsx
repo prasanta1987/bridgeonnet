@@ -5,6 +5,8 @@ export default function LobbyView({
   onPlayerNameChange,
   roomCodeInput,
   onRoomCodeChange,
+  roomError,
+  onDismissError,
   onCreateRoom,
   onJoinRoom
 }) {
@@ -17,6 +19,29 @@ export default function LobbyView({
         <h2 className="text-2xl font-black text-amber-200 tracking-tight">Grand Slam Bridge</h2>
         <p className="text-xs text-stone-300 mt-0.5 mb-3">Play with 4 friends across any network with live voice.</p>
 
+        {roomError && (
+          <div
+            id="lobby-room-error"
+            role="alert"
+            className="mb-3 flex items-start justify-between gap-2 rounded-xl bg-rose-950/90 border border-rose-400/70 px-3 py-2 text-left text-xs font-bold text-rose-100 shadow-lg"
+          >
+            <div className="flex items-start gap-1.5">
+              <span className="text-rose-300 font-black leading-none mt-0.5">⚠</span>
+              <span>{roomError}</span>
+            </div>
+            {onDismissError && (
+              <button
+                type="button"
+                onClick={onDismissError}
+                aria-label="Dismiss notification"
+                className="text-rose-200 hover:text-white font-black text-xs leading-none px-1"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="text-left mb-3">
           <label className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
             Your Name
@@ -25,7 +50,10 @@ export default function LobbyView({
             id="input-player-name"
             type="text"
             value={playerName}
-            onChange={(e) => onPlayerNameChange(e.target.value)}
+            onChange={(e) => {
+              if (roomError && onDismissError) onDismissError();
+              onPlayerNameChange(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 if (roomCodeInput.trim()) onJoinRoom();
@@ -51,7 +79,10 @@ export default function LobbyView({
             id="input-room-code"
             type="text"
             value={roomCodeInput}
-            onChange={(e) => onRoomCodeChange(e.target.value)}
+            onChange={(e) => {
+              if (roomError && onDismissError) onDismissError();
+              onRoomCodeChange(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') onJoinRoom();
             }}

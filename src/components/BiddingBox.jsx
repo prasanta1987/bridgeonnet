@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { BID_DENOMS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
 
 // Row-major order matching Classic Mobile UI: Clubs, Diamonds, Hearts, Spades, NT
 const ROW_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
+const AUCTION_COLS = ['W', 'N', 'E', 'S'];
+const AUCTION_LABELS = { W: 'West', N: 'North', E: 'East', S: 'South' };
 const ROW_CELL_CLASSES = {
   C: 'bid-clubs',
   D: 'bid-diamonds',
@@ -11,18 +13,45 @@ const ROW_CELL_CLASSES = {
   NT: 'bid-nt'
 };
 
-function renderFormattedBid(bidText, highlightTurn = false) {
-  if (!bidText || bidText === '—') {
-    return <span className={highlightTurn ? 'text-amber-300' : 'text-stone-400'}>{highlightTurn ? '?' : '—'}</span>;
+function renderFormattedBid(bidText, isActiveTurn = false) {
+  if (!bidText) {
+    return isActiveTurn ? <span className="text-amber-300 animate-pulse">?</span> : <span className="text-stone-500">—</span>;
+  }
+  if (bidText === 'Pass') {
+    return <span className="text-emerald-300/90 font-bold">Pass</span>;
+  }
+  if (bidText === 'X') {
+    return <span className="text-rose-400 font-black">X</span>;
+  }
+  if (bidText === 'XX') {
+    return <span className="text-amber-300 font-black">XX</span>;
+  }
+  if (bidText.endsWith('NT')) {
+    return (
+      <span>
+        {bidText.slice(0, -2)}
+        <span className="text-purple-300">NT</span>
+      </span>
+    );
   }
   if (bidText.includes('♦') || bidText.includes('♥')) {
     const num = bidText.slice(0, -1);
     const sym = bidText.slice(-1);
     return (
-      <>
+      <span>
         {num}
-        <span className="text-rose-400">{sym}</span>
-      </>
+        <span className="text-rose-400 text-[13px] leading-none">{sym}</span>
+      </span>
+    );
+  }
+  if (bidText.includes('♠') || bidText.includes('♣')) {
+    const num = bidText.slice(0, -1);
+    const sym = bidText.slice(-1);
+    return (
+      <span>
+        {num}
+        <span className="text-sky-200 text-[13px] leading-none">{sym}</span>
+      </span>
     );
   }
   return bidText;
@@ -30,14 +59,43 @@ function renderFormattedBid(bidText, highlightTurn = false) {
 
 export default function BiddingBox({
   turn,
+  dealer = 'N',
+  bids = [],
   isSpectator,
   lastBidIndex,
-  lastBidsBySeat,
   canDouble,
   canRedouble,
   onBid
 }) {
   const myTurn = turn === 'S' && !isSpectator;
+  const roundsScrollRef = useRef(null);
+
+  // Build chronological rounds across [West, North, East, South] starting from Dealer
+  const auctionRows = useMemo(() => {
+    const startCol = Math.max(0, AUCTION_COLS.indexOf(dealer));
+    const totalSlots = startCol + bids.length + 1; // +1 for current '?' turn marker
+    const rowCount = Math.max(1, Math.ceil(totalSlots / 4));
+    const rows = Array.from({ length: rowCount }, () => [null, null, null, null]);
+
+    bids.forEach((b, idx) => {
+      const slot = startCol + idx;
+      const r = Math.floor(slot / 4);
+      const c = slot % 4;
+      rows[r][c] = b.label;
+    });
+
+    const activeSlot = startCol + bids.length;
+    const activeRow = Math.floor(activeSlot / 4);
+    const activeCol = activeSlot % 4;
+
+    return { rows, startCol, activeRow, activeCol };
+  }, [bids, dealer]);
+
+  useEffect(() => {
+    if (roundsScrollRef.current) {
+      roundsScrollRef.current.scrollTop = roundsScrollRef.current.scrollHeight;
+    }
+  }, [bids.length]);
 
   const cells = [];
   ROW_DENOMS.forEach((denom) => {
@@ -51,46 +109,66 @@ export default function BiddingBox({
           onClick={() => {
             if (!disabled) onBid({ type: 'BID', level: lvl, denom });
           }}
-          className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5`}
+          className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5 leading-none`}
         >
-          <span>{lvl}</span>
-          <span className="text-[10px]">{SUIT_SYMBOLS[denom]}</span>
+          <span className="text-[12px] sm:text-[13px] font-black">{lvl}</span>
+          <span className={denom === 'NT' ? 'text-[11px] sm:text-xs font-black' : 'text-[15px] sm:text-[17px] leading-none'}>
+            {SUIT_SYMBOLS[denom]}
+          </span>
         </button>
       );
     }
   });
 
-  const renderAuctionCell = (seat, label) => {
-    const isSeatTurn = turn === seat;
-    const isYou = seat === 'S';
-    return (
-      <div className="relative">
-        {isYou && myTurn && (
+  return (
+    <div id="stage-bidding" className="mx-auto flex flex-col">
+      {/* Top Multi-Round Auction History (West | North | East | South + "You" Gold Arrow) */}
+      <div className="wood-panel rounded-xl px-2 py-1 relative">
+        {myTurn && (
           <div
             id="bidding-you-badge"
-            className="hidden sm:flex md:hidden lg:flex absolute -top-5 left-1/2 -translate-x-1/2 flex-col items-center leading-none"
+            className="hidden sm:flex md:hidden lg:flex absolute -top-5 right-[8%] flex-col items-center leading-none"
           >
             <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black shadow">You</span>
             <span className="text-amber-400 text-[10px] -mt-0.5">▼</span>
           </div>
         )}
-        <div className={`text-[10px] font-bold ${isSeatTurn ? 'text-amber-300' : 'text-stone-300'}`}>{label}</div>
-        <div id={`last-bid-${seat}`} className={`text-xs font-black mt-0.5 ${isSeatTurn ? 'text-amber-300' : 'text-white'}`}>
-          {renderFormattedBid(lastBidsBySeat?.[seat], isSeatTurn)}
-        </div>
-      </div>
-    );
-  };
 
-  return (
-    <div id="stage-bidding" className="mx-auto flex flex-col">
-      {/* Top Auction Bar (West | North | East | South + "You" Gold Arrow) */}
-      <div className="wood-panel rounded-xl px-2 py-1 relative">
-        <div className="grid grid-cols-4 text-center items-center">
-          {renderAuctionCell('W', 'West')}
-          {renderAuctionCell('N', 'North')}
-          {renderAuctionCell('E', 'East')}
-          {renderAuctionCell('S', 'South')}
+        {/* Column Headers */}
+        <div className="grid grid-cols-4 text-center items-center border-b border-white/15 pb-0.5">
+          {AUCTION_COLS.map((seat) => (
+            <div
+              key={seat}
+              className={`text-[10px] font-bold ${turn === seat ? 'text-amber-300' : 'text-stone-300'}`}
+            >
+              {AUCTION_LABELS[seat]}
+            </div>
+          ))}
+        </div>
+
+        {/* Scrollable Bid Rounds */}
+        <div
+          ref={roundsScrollRef}
+          id="bidding-history-rows"
+          className="max-h-[44px] sm:max-h-[54px] lg:max-h-[48px] overflow-y-auto pt-0.5 space-y-0.5"
+        >
+          {auctionRows.rows.map((row, rIdx) => (
+            <div key={rIdx} className="grid grid-cols-4 text-center items-center text-[11px] sm:text-xs font-black">
+              {row.map((val, cIdx) => {
+                const isBeforeDealer = rIdx === 0 && cIdx < auctionRows.startCol;
+                const isActiveCell = rIdx === auctionRows.activeRow && cIdx === auctionRows.activeCol;
+                return (
+                  <div key={cIdx} className="leading-tight py-0.2">
+                    {isBeforeDealer ? (
+                      <span className="text-stone-600">·</span>
+                    ) : (
+                      renderFormattedBid(val, isActiveCell)
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
 

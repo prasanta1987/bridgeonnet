@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import {
+  endAt,
   get,
   onDisconnect,
   onValue,
+  orderByChild,
+  query,
   ref,
   remove,
   runTransaction,
@@ -37,6 +40,7 @@ import {
 } from '../engine/bridgeEngine';
 
 const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 let authInitPromise = null;
 
 function ensureAnonymousSignIn() {
@@ -48,6 +52,22 @@ function ensureAnonymousSignIn() {
     });
   }
   return authInitPromise;
+}
+
+async function cleanupStaleRooms() {
+  try {
+    const cutoff = Date.now() - ROOM_TTL_MS;
+    const staleQuery = query(ref(db, 'rooms'), orderByChild('createdAt'), endAt(cutoff));
+    const snap = await get(staleQuery);
+    if (!snap.exists()) return;
+    const tasks = [];
+    snap.forEach((child) => {
+      tasks.push(remove(child.ref).catch(() => {}));
+    });
+    await Promise.all(tasks);
+  } catch {
+    // Index on createdAt optional; fallback single-room TTL check also runs in joinRoom/createRoom
+  }
 }
 
 export function getRoomParam() {
@@ -62,6 +82,7 @@ export function useBridgeRoom(onToast) {
   });
   const [roomData, setRoomData] = useState(null);
   const [view, setView] = useState('LOBBY');
+  const [roomError, setRoomError] = useState('');
   const [playerName, setPlayerName] = useState(() => (localStorage.getItem(STORAGE_NAME_KEY) || '').trim());
   const [roomCodeInput, setRoomCodeInput] = useState(() => {
     const param = getRoomParam();
@@ -234,7 +255,8 @@ export function useBridgeRoom(onToast) {
         room.scores[scoreResult.awardSide] = (room.scores[scoreResult.awardSide] || 0) + scoreResult.points;
         room.lastHandSummary = {
           headline: scoreResult.headline,
-          details: scoreResult.details
+          details: scoreResult.details,
+          breakdown: scoreResult.breakdown
         };
         room.phase = 'SUMMARY';
         room.turn = null;
@@ -354,11 +376,14 @@ export function useBridgeRoom(onToast) {
 
     roomUnsubRef.current = onValue(ref(db, `rooms/${targetRoomId}`), (snapshot) => {
       if (!snapshot.exists()) {
-        onToast?.('Room no longer exists');
+        const msg = `Room "${targetRoomId}" is no longer available.`;
+        setRoomError(msg);
+        onToast?.(msg);
         setView('LOBBY');
         setRoomData(null);
         return;
       }
+      setRoomError('');
       const val = snapshot.val();
       setRoomData(val);
       handleHostAutomation(targetRoomId, val, uid);
@@ -366,6 +391,7 @@ export function useBridgeRoom(onToast) {
   }, [cleanupRoomListeners, handleHostAutomation, onToast]);
 
   const createRoom = useCallback(async () => {
+    setRoomError('');
     let uid = myUid;
     if (!uid) {
       try {
@@ -373,12 +399,16 @@ export function useBridgeRoom(onToast) {
         uid = cred?.uid || auth.currentUser?.uid || null;
         if (uid) setMyUid(uid);
       } catch {
-        onToast?.('Connecting to server failed — retry in a moment');
+        const msg = 'Connecting to server failed — please retry in a moment.';
+        setRoomError(msg);
+        onToast?.(msg);
         return;
       }
     }
     if (!uid) {
-      onToast?.('Connecting to server...');
+      const msg = 'Connecting to server... please try again.';
+      setRoomError(msg);
+      onToast?.(msg);
       return;
     }
 
@@ -387,15 +417,23 @@ export function useBridgeRoom(onToast) {
     localStorage.setItem(STORAGE_NAME_KEY, cleanName);
 
     try {
+      cleanupStaleRooms();
+
       let newRoomId = generateRoomCode();
       for (let i = 0; i < 5; i++) {
         const snap = await get(ref(db, `rooms/${newRoomId}`));
         if (!snap.exists()) break;
+        const existing = snap.val();
+        if (existing?.createdAt && Date.now() - existing.createdAt > ROOM_TTL_MS) {
+          await remove(ref(db, `rooms/${newRoomId}`)).catch(() => {});
+          break;
+        }
         newRoomId = generateRoomCode();
       }
 
       const initialRoom = {
         hostUid: uid,
+        createdAt: serverTimestamp(),
         phase: 'WAITING',
         handNumber: 0,
         dealer: 'W',
@@ -425,11 +463,14 @@ export function useBridgeRoom(onToast) {
       onToast?.(`Room ${newRoomId} created!`);
     } catch (err) {
       console.error('Create room failed:', err);
-      onToast?.(`Failed to create room (${err?.code || 'network error'})`);
+      const msg = `Failed to create room (${err?.code || 'network error'}).`;
+      setRoomError(msg);
+      onToast?.(msg);
     }
   }, [myUid, onToast, playerName, subscribeToRoom]);
 
   const joinRoom = useCallback(async (overrideCode, uidOverride, nameOverride) => {
+    setRoomError('');
     let uid = uidOverride || myUid;
     if (!uid) {
       try {
@@ -437,23 +478,31 @@ export function useBridgeRoom(onToast) {
         uid = cred?.uid || auth.currentUser?.uid || null;
         if (uid) setMyUid(uid);
       } catch {
-        onToast?.('Connecting to server failed — retry in a moment');
+        const msg = 'Connecting to server failed — please retry in a moment.';
+        setRoomError(msg);
+        onToast?.(msg);
         return;
       }
     }
     if (!uid) {
-      onToast?.('Connecting to server...');
+      const msg = 'Connecting to server... please try again.';
+      setRoomError(msg);
+      onToast?.(msg);
       return;
     }
 
     const cleanRoom = normalizeRoomCode(overrideCode ?? roomCodeInput);
     if (!cleanRoom) {
-      onToast?.('Enter a valid room code');
+      const msg = 'Enter a valid room code (e.g. BRG-409).';
+      setRoomError(msg);
+      onToast?.(msg);
       return;
     }
     const cleanName = (nameOverride ?? playerName).trim();
     if (!cleanName) {
-      onToast?.('Please enter your display name first');
+      const msg = 'Please enter your display name first.';
+      setRoomError(msg);
+      onToast?.(msg);
       return;
     }
     localStorage.setItem(STORAGE_NAME_KEY, cleanName);
@@ -462,7 +511,17 @@ export function useBridgeRoom(onToast) {
       const roomRef = ref(db, `rooms/${cleanRoom}`);
       const snap = await get(roomRef);
       if (!snap.exists()) {
-        onToast?.(`Room ${cleanRoom} not found`);
+        const msg = `Room "${cleanRoom}" is not available or does not exist.`;
+        setRoomError(msg);
+        onToast?.(msg);
+        return;
+      }
+      const snapVal = snap.val();
+      if (snapVal?.createdAt && Date.now() - snapVal.createdAt > ROOM_TTL_MS) {
+        await remove(roomRef).catch(() => {});
+        const msg = `Room "${cleanRoom}" has expired (24h limit).`;
+        setRoomError(msg);
+        onToast?.(msg);
         return;
       }
 
@@ -491,7 +550,7 @@ export function useBridgeRoom(onToast) {
         }
 
         if (!openSeat) {
-          joinError = 'Table is full (4/4 players seated)';
+          joinError = `Room "${cleanRoom}" is full (4/4 players already seated).`;
           return;
         }
 
@@ -502,22 +561,29 @@ export function useBridgeRoom(onToast) {
       });
 
       if (!txResult.snapshot.exists()) {
-        onToast?.(`Room ${cleanRoom} not found`);
+        const msg = `Room "${cleanRoom}" is not available or does not exist.`;
+        setRoomError(msg);
+        onToast?.(msg);
         return;
       }
 
       if (joinError || !txResult.committed || !assignedSeat) {
-        onToast?.(joinError || 'Could not join room, please try again');
+        const msg = joinError || `Could not join room "${cleanRoom}". Please try again.`;
+        setRoomError(msg);
+        onToast?.(msg);
         return;
       }
 
+      setRoomError('');
       window.history.replaceState(null, '', `?room=${cleanRoom}`);
       setRoomCodeInput(cleanRoom);
       subscribeToRoom(cleanRoom, uid);
       onToast?.(`Joined ${cleanRoom} at seat ${assignedSeat}`);
     } catch (err) {
       console.error('Join room failed:', err);
-      onToast?.(`Failed to join room (${err?.code || 'network error'})`);
+      const msg = `Unable to join room "${cleanRoom}" (${err?.code || 'network error'}).`;
+      setRoomError(msg);
+      onToast?.(msg);
     }
   }, [myUid, onToast, playerName, roomCodeInput, subscribeToRoom]);
 
@@ -650,7 +716,18 @@ export function useBridgeRoom(onToast) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      if (!user) return;
+      if (!user) {
+        ensureAnonymousSignIn().catch((err) => {
+          console.error('Anonymous sign-in failed:', err);
+          if (err?.code === 'auth/configuration-not-found' || err?.code === 'auth/operation-not-allowed') {
+            onToastRef.current?.('Enable Authentication → Anonymous sign-in in Firebase Console');
+          } else {
+            onToastRef.current?.(`Firebase Auth failed (${err?.code || 'unknown'})`);
+          }
+        });
+        return;
+      }
+
       setMyUid(user.uid);
 
       const savedName = (localStorage.getItem(STORAGE_NAME_KEY) || '').trim();
@@ -662,15 +739,6 @@ export function useBridgeRoom(onToast) {
         if (savedName) {
           await joinRoomRef.current(normalized, user.uid, savedName);
         }
-      }
-    });
-
-    ensureAnonymousSignIn().catch((err) => {
-      console.error('Anonymous sign-in failed:', err);
-      if (err?.code === 'auth/configuration-not-found' || err?.code === 'auth/operation-not-allowed') {
-        onToastRef.current?.('Enable Authentication → Anonymous sign-in in Firebase Console');
-      } else {
-        onToastRef.current?.(`Firebase Auth failed (${err?.code || 'unknown'})`);
       }
     });
 
@@ -789,6 +857,37 @@ export function useBridgeRoom(onToast) {
       }
     }
 
+    let rotatedSummary = roomData.lastHandSummary || null;
+    if (rotatedSummary?.breakdown) {
+      const bd = rotatedSummary.breakdown;
+      const flipPair = (arr) => (flipTeams ? [arr?.[1] || 0, arr?.[0] || 0] : [arr?.[0] || 0, arr?.[1] || 0]);
+      const visDecl = canonicalToVisual(bd.declarerSeat, perspectiveSeat);
+      const vulTag = bd.isVul ? 'Vul' : 'Non-Vul';
+      const diffTag = bd.diff === 0 ? 'Made' : bd.diff > 0 ? `+${bd.diff}` : `${bd.diff}`;
+      rotatedSummary = {
+        ...rotatedSummary,
+        breakdown: {
+          ...bd,
+          declarerSeat: visDecl,
+          headerText: `Contract: ${bd.contractStr} ${visDecl} (${vulTag}) — ${bd.taken} Tricks (${diffTag})`,
+          trickScore: flipPair(bd.trickScore),
+          overtricks: flipPair(bd.overtricks),
+          gameBonus: flipPair(bd.gameBonus),
+          slamBonus: flipPair(bd.slamBonus),
+          doubleBonus: flipPair(bd.doubleBonus),
+          undertricks: flipPair(bd.undertricks),
+          boardScore: flipPair(bd.boardScore),
+          cumulativeScore: [rotatedScores.NS, rotatedScores.EW]
+        }
+      };
+    }
+
+    const rotatedBids = normArr(roomData.bids).map((b) => ({
+      ...b,
+      seat: canonicalToVisual(b.seat, perspectiveSeat),
+      label: formatBidShort(b)
+    }));
+
     return {
       roomCode: roomId,
       phase: roomData.phase || 'WAITING',
@@ -805,10 +904,11 @@ export function useBridgeRoom(onToast) {
       scores: rotatedScores,
       lastBidIndex: auction.highestIdx,
       lastBidsBySeat: rotatedLastBids,
+      bids: rotatedBids,
       canDouble,
       canRedouble,
       turnBannerText,
-      lastHandSummary: roomData.lastHandSummary || null,
+      lastHandSummary: rotatedSummary,
       logs: normArr(roomData.logs),
       voiceStates
     };
@@ -819,6 +919,8 @@ export function useBridgeRoom(onToast) {
     roomId,
     view,
     viewState,
+    roomError,
+    clearRoomError: () => setRoomError(''),
     playerName,
     setPlayerName,
     roomCodeInput,

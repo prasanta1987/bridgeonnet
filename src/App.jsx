@@ -18,7 +18,7 @@ export default function App() {
     setToasts((prev) => [...prev, { id, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2200);
+    }, 3400);
   }, []);
 
   const {
@@ -26,6 +26,8 @@ export default function App() {
     roomId,
     view,
     viewState,
+    roomError,
+    clearRoomError,
     playerName,
     setPlayerName,
     roomCodeInput,
@@ -44,11 +46,11 @@ export default function App() {
 
   const {
     audioPoolRef,
-    voiceJoined,
+    vuBarRef,
     isMuted,
+    micPermission,
     speakingByUid,
-    toggleVoice,
-    toggleMute,
+    toggleMic,
     leaveVoice
   } = useWebRTCVoice({
     roomId: view === 'GAME' ? roomId : '',
@@ -119,6 +121,15 @@ export default function App() {
       tmp.remove();
     }
     showToast(`Copied invite link: ?room=${code}`);
+  };
+
+  const handleWhatsAppShare = () => {
+    const code = viewState?.roomCode || roomId || roomCodeInput.trim();
+    const shareUrl = window.location.href;
+    const text = code
+      ? `Join my Grand Slam Bridge table (${code})! ${shareUrl}`
+      : `Play Grand Slam Bridge with me! ${shareUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleHeaderSeats = () => {
@@ -211,22 +222,37 @@ export default function App() {
 
       {/* TOP ICONIC BAR */}
       <header className="w-full px-1.5 sm:px-2 py-1 flex items-center justify-between gap-1 z-30 flex-shrink-0">
-        {/* Left: Room Code Pill or Brand Badge */}
+        {/* Left: Room Code Pill + WhatsApp Invite Share */}
         <div className="flex items-center gap-1 min-w-0">
           {view === 'GAME' ? (
-            <button
-              id="btn-copy-room"
-              onClick={handleCopyInvite}
-              title="Copy Invite Link"
-              className="flex items-center gap-1 bg-amber-100 hover:bg-white text-slate-900 border-2 border-amber-600 rounded-lg px-1.5 sm:px-2 py-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
-            >
-              <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden xs:inline">ROOM</span>
-              <span id="header-room-code" className="font-mono text-[11px] sm:text-xs font-black text-slate-950 whitespace-nowrap">
-                {viewState?.roomCode || '------'}
-              </span>
-            </button>
+            <>
+              <button
+                id="btn-copy-room"
+                onClick={handleCopyInvite}
+                title="Copy Invite Link"
+                className="flex items-center gap-1 bg-amber-100 hover:bg-white text-slate-900 border-2 border-amber-600 rounded-lg px-1.5 sm:px-2 py-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
+              >
+                <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden sm:inline">ROOM</span>
+                <span id="header-room-code" className="font-mono text-[11px] sm:text-xs font-black text-slate-950 whitespace-nowrap">
+                  {viewState?.roomCode || '------'}
+                </span>
+              </button>
+              <button
+                id="btn-whatsapp-share"
+                type="button"
+                onClick={handleWhatsAppShare}
+                title="Invite via WhatsApp"
+                aria-label="Invite via WhatsApp"
+                className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] border border-emerald-200/70 text-slate-950 font-black text-[10px] shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
+              >
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current flex-shrink-0" aria-hidden="true">
+                  <path d="M12.03 2C6.51 2 2.04 6.47 2.04 12c0 1.76.46 3.48 1.34 5L2 22l5.15-1.35A9.93 9.93 0 0 0 12.03 22c5.52 0 9.99-4.47 9.99-10S17.55 2 12.03 2zm5.82 14.12c-.25.7-1.43 1.34-1.99 1.42-.53.08-1.2.11-1.94-.12-.45-.14-1.03-.33-1.76-.65-3.1-1.34-5.12-4.47-5.27-4.68-.15-.2-1.26-1.68-1.26-3.2 0-1.53.8-2.28 1.08-2.59.28-.31.62-.39.82-.39.21 0 .41 0 .59.01.19.01.44-.07.69.53.25.6.86 2.1.94 2.25.08.15.13.33.03.53-.1.2-.15.33-.31.51-.15.18-.32.4-.46.53-.15.15-.31.32-.13.62.18.3.8 1.32 1.72 2.14 1.18 1.05 2.18 1.38 2.49 1.53.31.15.49.13.67-.08.18-.2.77-.9.98-1.21.2-.3.41-.25.69-.15.28.1 1.78.84 2.09.99.31.15.51.23.59.35.08.13.08.73-.17 1.43z" />
+                </svg>
+                <span className="hidden md:inline">Invite</span>
+              </button>
+            </>
           ) : (
-            <div className="flex items-center gap-1.5 px-2 py-1">
+            <div className="flex items-center gap-1.5 px-1.5 py-1">
               <span className="w-6 h-6 rounded-md bg-gradient-to-b from-amber-300 to-amber-600 text-slate-950 font-black text-xs flex items-center justify-center shadow">
                 ♠
               </span>
@@ -245,33 +271,44 @@ export default function App() {
           )}
         </div>
 
-        {/* Center: WebRTC Voice Pill (only in active room) */}
+        {/* Center: Single Tap-to-Toggle Mic Pill (MUTED / LIVE) with Ref-Driven VU Meter */}
         {view === 'GAME' && (
-          <div className="flex items-center gap-1 bg-black/45 border border-white/15 rounded-full px-1.5 sm:px-2 py-0.5 backdrop-blur-sm flex-shrink-0">
+          <button
+            id="btn-toggle-mute"
+            type="button"
+            onClick={toggleMic}
+            title={
+              micPermission === 'denied'
+                ? 'Mic blocked — tap to retry (listening only)'
+                : isMuted
+                  ? 'Tap to unmute microphone'
+                  : 'Tap to mute microphone'
+            }
+            className={`relative overflow-hidden flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 border text-[10px] sm:text-[11px] font-black tracking-wide whitespace-nowrap flex-shrink-0 shadow active:scale-95 transition ${
+              isMuted
+                ? 'bg-slate-900/90 border-rose-400/50 text-rose-200 hover:bg-slate-800'
+                : 'bg-emerald-950/90 border-emerald-400/70 text-emerald-100 hover:bg-emerald-900'
+            }`}
+          >
+            {/* Ref-driven VU meter fill (scaleX via rAF, zero React re-renders) */}
+            <span
+              ref={vuBarRef}
+              aria-hidden="true"
+              style={{ transform: 'scaleX(0)' }}
+              className="absolute inset-0 origin-left bg-emerald-400/35 pointer-events-none"
+            />
             <span
               id="voice-status-dot"
-              className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                !voiceJoined ? 'bg-stone-500' : isMuted ? 'bg-rose-500' : 'bg-emerald-400 animate-pulse'
+              className={`relative z-10 w-2 h-2 rounded-full flex-shrink-0 ${
+                micPermission === 'denied' && isMuted
+                  ? 'bg-amber-400'
+                  : isMuted
+                    ? 'bg-rose-500'
+                    : 'bg-emerald-400 animate-pulse'
               }`}
             />
-            <button
-              id="btn-toggle-voice"
-              onClick={toggleVoice}
-              className={`px-1.5 sm:px-2 py-0.5 rounded-full text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide whitespace-nowrap transition ${
-                voiceJoined ? 'bg-rose-700 hover:bg-rose-600' : 'bg-emerald-600 hover:bg-emerald-500'
-              }`}
-            >
-              {voiceJoined ? 'VOICE ON' : 'VOICE'}
-            </button>
-            <button
-              id="btn-toggle-mute"
-              disabled={!voiceJoined}
-              onClick={toggleMute}
-              className="px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-amber-200 text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap transition"
-            >
-              {isMuted ? 'UNMUTE' : 'MUTE'}
-            </button>
-          </div>
+            <span className="relative z-10">{isMuted ? 'MUTED' : 'LIVE'}</span>
+          </button>
         )}
 
         {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer) */}
@@ -311,6 +348,8 @@ export default function App() {
           onPlayerNameChange={setPlayerName}
           roomCodeInput={roomCodeInput}
           onRoomCodeChange={setRoomCodeInput}
+          roomError={roomError}
+          onDismissError={clearRoomError}
           onCreateRoom={createRoom}
           onJoinRoom={() => joinRoom()}
         />

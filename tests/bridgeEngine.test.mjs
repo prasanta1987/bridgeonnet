@@ -86,6 +86,10 @@ const s1 = calculateBridgeScore(
 );
 assert.equal(s1.awardSide, 'NS');
 assert.equal(s1.points, 430);
+assert.deepEqual(s1.breakdown.trickScore, [100, 0]);
+assert.deepEqual(s1.breakdown.overtricks, [30, 0]);
+assert.deepEqual(s1.breakdown.gameBonus, [300, 0]);
+assert.deepEqual(s1.breakdown.boardScore, [430, 0]);
 
 const s2 = calculateBridgeScore(
   { level: 6, denom: 'H', declarer: 'S', dummy: 'N', doubled: false, redoubled: false },
@@ -94,6 +98,7 @@ const s2 = calculateBridgeScore(
   {}
 );
 assert.equal(s2.points, 1430);
+assert.deepEqual(s2.breakdown.slamBonus, [750, 0]);
 
 const s3 = calculateBridgeScore(
   { level: 3, denom: 'NT', declarer: 'S', dummy: 'N', doubled: true, redoubled: false },
@@ -103,6 +108,8 @@ const s3 = calculateBridgeScore(
 );
 assert.equal(s3.awardSide, 'EW');
 assert.equal(s3.points, 500);
+assert.deepEqual(s3.breakdown.undertricks, [0, 500]);
+assert.deepEqual(s3.breakdown.boardScore, [0, 500]);
 
 // 6. Validate sw.js syntax & manifest JSON
 const swCode = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { SUIT_SYMBOLS } from '../engine/bridgeEngine';
 import BiddingBox from './BiddingBox';
 import PlayingCard from './PlayingCard';
-import SummaryModal from './SummaryModal';
+import DuplicateScorecardModal from './SummaryModal';
 import WaitingSeatsModal from './WaitingSeatsModal';
 
 export default function GameTable({
@@ -21,6 +21,7 @@ export default function GameTable({
     h: window.innerHeight
   }));
   const [selectedCardKey, setSelectedCardKey] = useState(null);
+  const [reviewMode, setReviewMode] = useState(false);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -41,7 +42,7 @@ export default function GameTable({
     currentTrick,
     tricksWon,
     lastBidIndex,
-    lastBidsBySeat,
+    bids,
     canDouble,
     canRedouble,
     turnBannerText,
@@ -51,6 +52,7 @@ export default function GameTable({
 
   useEffect(() => {
     setSelectedCardKey(null);
+    if (phase !== 'SUMMARY') setReviewMode(false);
   }, [turn, phase, currentTrick?.length]);
 
   const vw = viewport.w;
@@ -91,9 +93,13 @@ export default function GameTable({
     const hasLead = leadSuit ? cards.some((c) => c.suit === leadSuit) : false;
 
     if (isSide) {
-      const maxSideH = Math.max(200, vh - (vh < 620 ? 255 : 295));
+      const isGameComplete = phase === 'SUMMARY';
+      const isStretched = isGameComplete || reviewMode;
+      const maxSideH = isStretched
+        ? Math.max(220, vh - (vh < 620 ? 235 : 275))
+        : Math.max(175, vh - (vh < 620 ? 305 : 355));
       const isWest = seat === 'W';
-      const edgeRadius = isWest ? 'rounded-l-none rounded-r-md border-l-0' : 'rounded-r-none rounded-l-md border-r-0';
+      const edgeRadius = isWest ? 'rounded-l-none rounded-r-[4px] border-l-0' : 'rounded-r-none rounded-l-[4px] border-r-0';
       if (!faceUp) {
         const backH = vh < 680 ? 28 : 34;
         const backOverlap =
@@ -103,7 +109,7 @@ export default function GameTable({
         return cards.map((_, idx) => (
           <div
             key={`back-${seat}-${idx}`}
-            className={`classic-card-back-side ${edgeRadius} w-11 sm:w-14 flex-shrink-0`}
+            className={`classic-card-back-side ${edgeRadius} w-[48px] sm:w-[58px] flex-shrink-0`}
             style={{
               height: `${backH}px`,
               marginTop: idx > 0 ? `${backOverlap}px` : undefined,
@@ -113,11 +119,12 @@ export default function GameTable({
         ));
       }
 
-      // Revealed side Dummy (matches reference: crisp flat card strips flush to edge)
-      const sideCardH = vh < 620 ? 46 : vh < 760 ? 52 : 58;
+      // Sideways Dummy: tightly stacked during active play; stretches smoothly on Summary / Play Review
+      const sideCardH = isStretched ? (vh < 620 ? 48 : 56) : vh < 620 ? 44 : vh < 760 ? 50 : 56;
+      const targetSpan = isStretched ? maxSideH : Math.min(maxSideH, cards.length * 22 + 24);
       const sideOverlap =
         cards.length > 1
-          ? Math.min(-22, Math.floor((maxSideH - sideCardH) / (cards.length - 1)) - sideCardH)
+          ? Math.min(isStretched ? -8 : -22, Math.floor((targetSpan - sideCardH) / (cards.length - 1)) - sideCardH)
           : 0;
 
       return cards.map((card, idx) => {
@@ -311,9 +318,10 @@ export default function GameTable({
           {phase === 'BIDDING' && (
             <BiddingBox
               turn={turn}
+              dealer={dealer}
+              bids={bids}
               isSpectator={isSpectator}
               lastBidIndex={lastBidIndex}
-              lastBidsBySeat={lastBidsBySeat}
               canDouble={canDouble}
               canRedouble={canRedouble}
               onBid={onBid}
@@ -359,11 +367,39 @@ export default function GameTable({
           )}
 
           {phase === 'SUMMARY' && (
-            <SummaryModal
-              summary={lastHandSummary}
-              scores={scores}
+            <DuplicateScorecardModal
+              isOpen
+              headerText={
+                lastHandSummary?.breakdown?.headerText ||
+                lastHandSummary?.headline ||
+                'Hand Complete'
+              }
+              score={
+                lastHandSummary?.breakdown
+                  ? {
+                      trickScore: lastHandSummary.breakdown.trickScore,
+                      overtricks: lastHandSummary.breakdown.overtricks,
+                      gameBonus: lastHandSummary.breakdown.gameBonus,
+                      slamBonus: lastHandSummary.breakdown.slamBonus,
+                      doubleBonus: lastHandSummary.breakdown.doubleBonus,
+                      undertricks: lastHandSummary.breakdown.undertricks,
+                      boardScore: lastHandSummary.breakdown.boardScore,
+                      cumulativeScore: lastHandSummary.breakdown.cumulativeScore
+                    }
+                  : {
+                      trickScore: [0, 0],
+                      overtricks: [0, 0],
+                      gameBonus: [0, 0],
+                      slamBonus: [0, 0],
+                      doubleBonus: [0, 0],
+                      undertricks: [0, 0],
+                      boardScore: [0, 0],
+                      cumulativeScore: [scores?.NS ?? 0, scores?.EW ?? 0]
+                    }
+              }
+              onReviewModeChange={setReviewMode}
               onSwapSeatsPhase={onSummarySwap}
-              onNextHand={onNextHand}
+              onContinue={onNextHand}
             />
           )}
         </div>
