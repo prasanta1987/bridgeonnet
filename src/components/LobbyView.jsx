@@ -8,7 +8,8 @@ export default function LobbyView({
   roomError,
   onDismissError,
   onCreateRoom,
-  onJoinRoom
+  onJoinRoom,
+  onPlaySolo
 }) {
   return (
     <main id="lobby-view" className="flex-1 min-h-0 flex items-center justify-center p-3 z-30 overflow-y-auto">
@@ -98,6 +99,21 @@ export default function LobbyView({
             Join Room
           </button>
         </div>
+
+        <div className="flex items-center gap-2 my-3">
+          <div className="flex-1 h-px bg-amber-400/25" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">or practice offline</span>
+          <div className="flex-1 h-px bg-amber-400/25" />
+        </div>
+
+        <button
+          id="btn-play-solo"
+          type="button"
+          onClick={onPlaySolo}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/80 text-slate-950 font-black text-xs sm:text-sm tracking-wide uppercase shadow transition"
+        >
+          Play Solo (vs 3 Bots)
+        </button>
       </div>
     </main>
   );

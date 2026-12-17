@@ -23,6 +23,7 @@ export default function App() {
 
   const {
     myUid,
+    isSolo,
     roomId,
     view,
     viewState,
@@ -34,6 +35,7 @@ export default function App() {
     setRoomCodeInput,
     createRoom,
     joinRoom,
+    startSoloGame,
     swapSeats,
     fillWithBots,
     dealNewHand,
@@ -53,7 +55,7 @@ export default function App() {
     toggleMic,
     leaveVoice
   } = useWebRTCVoice({
-    roomId: view === 'GAME' ? roomId : '',
+    roomId: view === 'GAME' && !isSolo ? roomId : '',
     myUid,
     voiceStates: viewState?.voiceStates,
     onToast: showToast
@@ -222,9 +224,13 @@ export default function App() {
 
       {/* TOP ICONIC BAR */}
       <header className="w-full px-1.5 sm:px-2 py-1 flex items-center justify-between gap-1 z-30 flex-shrink-0">
-        {/* Left: Room Code Pill + WhatsApp Invite Share */}
+        {/* Left: Room Code Pill + WhatsApp Invite Share (or Solo badge) */}
         <div className="flex items-center gap-1 min-w-0">
-          {view === 'GAME' ? (
+          {view === 'GAME' && isSolo ? (
+            <div className="flex items-center gap-1.5 bg-amber-100 text-slate-950 border-2 border-amber-600 rounded-lg px-2 py-1 shadow-md whitespace-nowrap flex-shrink-0">
+              <span className="text-[10px] sm:text-xs font-black tracking-wide">SOLO · VS BOTS</span>
+            </div>
+          ) : view === 'GAME' ? (
             <>
               <button
                 id="btn-copy-room"
@@ -271,8 +277,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Center: Single Tap-to-Toggle Mic Pill (MUTED / LIVE) with Ref-Driven VU Meter */}
-        {view === 'GAME' && (
+        {/* Center: Single Tap-to-Toggle Mic Pill (only in multiplayer rooms) */}
+        {view === 'GAME' && !isSolo && (
           <button
             id="btn-toggle-mute"
             type="button"
@@ -352,6 +358,7 @@ export default function App() {
           onDismissError={clearRoomError}
           onCreateRoom={createRoom}
           onJoinRoom={() => joinRoom()}
+          onPlaySolo={startSoloGame}
         />
       ) : (
         <>
@@ -382,7 +389,13 @@ export default function App() {
           <div className="wood-panel w-full max-w-xs rounded-2xl p-4 text-center">
             <div className="text-xs font-black uppercase tracking-wider text-amber-300 mb-1">Leave Table?</div>
             <p className="text-xs text-stone-200 mb-4">
-              You are currently in room <span className="font-mono font-black text-amber-300">{roomId}</span>. Do you want to exit to the lobby?
+              {isSolo ? (
+                'You are in an active Solo game. Do you want to exit to the lobby?'
+              ) : (
+                <>
+                  You are currently in room <span className="font-mono font-black text-amber-300">{roomId}</span>. Do you want to exit to the lobby?
+                </>
+              )}
             </p>
             <div className="flex gap-2">
               <button
