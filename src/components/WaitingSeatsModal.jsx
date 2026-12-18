@@ -60,11 +60,19 @@ export default function WaitingSeatsModal({
           const isSelected = selectedSeat === seat;
           const isDragOver = dragOverSeat === seat;
           return (
-            <button
+            <div
               key={seat}
+              role="button"
+              tabIndex={0}
               data-seat={seat}
               draggable
               onClick={() => handleSeatClick(seat)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleSeatClick(seat);
+                }
+              }}
               onDragStart={(e) => {
                 draggedSeatRef.current = seat;
                 setSelectedSeat(seat);
@@ -95,7 +103,7 @@ export default function WaitingSeatsModal({
                 isSelected ? 'ring-2 ring-amber-400 bg-amber-900/80' : isDragOver ? 'ring-2 ring-emerald-400' : ''
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-1">
                 <span className={`text-[9px] font-black ${labelColor}`}>{title}</span>
                 <div className="flex items-center gap-1">
                   {seats?.[seat]?.uid && !seats?.[seat]?.isBot && (
@@ -117,25 +125,42 @@ export default function WaitingSeatsModal({
                   )}
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-1">
-                <div id={`lobby-seat-${seat}`} className="text-xs font-extrabold text-white truncate">
+              <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                <div id={`lobby-seat-${seat}`} className="text-xs font-extrabold text-white truncate min-w-0">
                   {seats?.[seat]?.name || 'Available'}
                 </div>
-                {isHost && seats?.[seat]?.uid && !seats?.[seat]?.isBot && seats[seat].online === false && onVacateSeat && (
-                  <span
-                    role="button"
-                    tabIndex={0}
+                {isHost && seats?.[seat]?.uid && seat !== 'S' && onVacateSeat && (
+                  <button
+                    type="button"
+                    title={`Remove ${seats[seat].name || 'player'} & free seat`}
+                    aria-label={`Remove ${seats[seat].name || 'player'}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onVacateSeat(seat);
                     }}
-                    className="text-[8px] px-1 py-0.5 rounded bg-rose-600 text-white font-black flex-shrink-0"
+                    className="w-5 h-5 rounded-md bg-rose-600/80 hover:bg-rose-500 border border-rose-300/60 text-white flex items-center justify-center flex-shrink-0 transition active:scale-95"
                   >
-                    Vacate
-                  </span>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-3 h-3"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 6h18" />
+                      <path d="M8 6V4h8v2" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                      <path d="M10 11v6" />
+                      <path d="M14 11v6" />
+                    </svg>
+                  </button>
                 )}
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

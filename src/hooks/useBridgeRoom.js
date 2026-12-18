@@ -106,6 +106,7 @@ export function useBridgeRoom(onToast) {
   const passOutKeyRef = useRef(null);
   const offlineSinceRef = useRef({});
   const graceTimerRef = useRef(null);
+  const wasSeatedRef = useRef(false);
   const autoJoinAttemptedRef = useRef(false);
 
   const OFFLINE_GRACE_MS = 15000;
@@ -128,6 +129,7 @@ export function useBridgeRoom(onToast) {
     clearTimeout(passOutTimerRef.current);
     clearTimeout(graceTimerRef.current);
     offlineSinceRef.current = {};
+    wasSeatedRef.current = false;
   }, []);
 
   const applyDealToRoom = (room, hands) => {
@@ -144,6 +146,7 @@ export function useBridgeRoom(onToast) {
     room.contract = null;
     room.dummyRevealed = false;
     room.currentTrick = [];
+    room.lastTrick = null;
     room.tricksWon = { NS: 0, EW: 0 };
     room.lastHandSummary = null;
     room.logs = appendLog(
@@ -299,6 +302,10 @@ export function useBridgeRoom(onToast) {
     const winSide = partnershipOf(winner);
     room.tricksWon = { ...(room.tricksWon || { NS: 0, EW: 0 }) };
     room.tricksWon[winSide] = (room.tricksWon[winSide] || 0) + 1;
+    room.lastTrick = {
+      winner,
+      cards: trick.map((t) => ({ seat: t.seat, card: t.card }))
+    };
     room.currentTrick = [];
 
     const winName = room.seats?.[winner]?.name || winner;
@@ -542,6 +549,22 @@ export function useBridgeRoom(onToast) {
       }
       setRoomError('');
       const val = snapshot.val();
+      const mySeatNow = findMySeat(val.seats, uid);
+      if (mySeatNow) {
+        wasSeatedRef.current = true;
+      } else if (wasSeatedRef.current && val.hostUid !== uid) {
+        // Player was removed by host or disconnected past grace period — free connection and return to lobby
+        cleanupRoomListeners();
+        setIsSolo(false);
+        setRoomData(null);
+        setRoomId('');
+        setView('LOBBY');
+        window.history.replaceState(null, '', window.location.pathname);
+        const msg = 'You were removed from the table so another player can join.';
+        setRoomError(msg);
+        onToast?.(msg);
+        return;
+      }
       setRoomData(val);
       handleHostAutomation(targetRoomId, val, uid);
     });
@@ -928,6 +951,7 @@ export function useBridgeRoom(onToast) {
               contract: null,
               dummyRevealed: false,
               currentTrick: [],
+              lastTrick: null,
               turn: null,
               logs: appendLog(prev.logs, 'Returned to table seats for partner swap.')
             }
@@ -943,6 +967,7 @@ export function useBridgeRoom(onToast) {
       room.contract = null;
       room.dummyRevealed = false;
       room.currentTrick = [];
+      room.lastTrick = null;
       room.turn = null;
       room.logs = appendLog(room.logs, 'Returned to table seats for partner swap.');
       return room;
@@ -1119,6 +1144,16 @@ export function useBridgeRoom(onToast) {
       card: t.card
     }));
 
+    const rotatedLastTrick = roomData.lastTrick?.cards
+      ? {
+          winner: canonicalToVisual(roomData.lastTrick.winner, perspectiveSeat),
+          cards: normArr(roomData.lastTrick.cards).map(t => ({
+            seat: canonicalToVisual(t.seat, perspectiveSeat),
+            card: t.card
+          }))
+        }
+      : null;
+
     const flipTeams = partnershipOf(perspectiveSeat) === 'EW';
     const rawTricks = roomData.tricksWon || { NS: 0, EW: 0 };
     const rotatedTricks = flipTeams
@@ -1235,6 +1270,7 @@ export function useBridgeRoom(onToast) {
       contract: rotatedContract,
       hands: rotatedHands,
       currentTrick: rotatedTrick,
+      lastTrick: rotatedLastTrick,
       tricksWon: rotatedTricks,
       scores: rotatedScores,
       lastBidIndex: auction.highestIdx,

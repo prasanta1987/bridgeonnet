@@ -3,6 +3,7 @@ import GameTable from './components/GameTable';
 import LobbyView from './components/LobbyView';
 import Sidebar from './components/Sidebar';
 import { useBridgeRoom } from './hooks/useBridgeRoom';
+import { useWakeLock } from './hooks/useWakeLock';
 import { useWebRTCVoice } from './hooks/useWebRTCVoice';
 import { registerServiceWorker } from './pwa/registerSW';
 
@@ -63,6 +64,8 @@ export default function App() {
     voiceStates: viewState?.voiceStates,
     onToast: showToast
   });
+
+  useWakeLock(view === 'GAME');
 
   useEffect(() => {
     const cleanupSW = registerServiceWorker({
@@ -154,6 +157,8 @@ export default function App() {
   drawerOpenRef.current = drawerOpen;
 
   // Prevent accidental Back button / tab close while inside an active room
+  useWakeLock(view === 'GAME');
+
   useEffect(() => {
     if (view !== 'GAME') {
       setLeaveConfirmOpen(false);

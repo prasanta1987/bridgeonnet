@@ -43,6 +43,7 @@ export default function GameTable({
     contract,
     hands,
     currentTrick,
+    lastTrick,
     tricksWon,
     lastBidIndex,
     bids,
@@ -540,6 +541,47 @@ export default function GameTable({
                   {trickCardFor('E') && <PlayingCard card={trickCardFor('E')} small />}
                 </div>
               </div>
+
+              {lastTrick?.cards?.length > 0 && (
+                <div
+                  id="last-trick-bar"
+                  className="mt-1.5 px-2.5 py-1 rounded-xl bg-black/55 border border-white/15 shadow flex items-center gap-2 max-w-full"
+                >
+                  <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-stone-400 flex-shrink-0">
+                    Last
+                  </span>
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold leading-tight min-w-0">
+                    {lastTrick.cards.map((t, idx) => {
+                      const isRed = t.card?.suit === 'H' || t.card?.suit === 'D';
+                      const isWinner = lastTrick.winner === t.seat;
+                      const rawName = seats?.[t.seat]?.name || t.seat;
+                      const displayName = seats?.[t.seat]?.isBot
+                        ? rawName.replace(/\s*\(Bot\)$/i, '')
+                        : rawName;
+                      return (
+                        <div
+                          key={`${t.seat}-${idx}`}
+                          className={`flex items-center gap-1 min-w-0 whitespace-nowrap ${
+                            isWinner ? 'text-amber-300 font-black' : 'text-stone-200'
+                          }`}
+                        >
+                          <span
+                            className={`truncate max-w-[54px] sm:max-w-[82px] ${
+                              isWinner ? 'underline decoration-amber-400/80 underline-offset-2' : 'text-stone-300'
+                            }`}
+                          >
+                            {displayName}
+                          </span>
+                          <span className={`flex-shrink-0 ${isRed ? 'text-rose-400' : 'text-sky-200'}`}>
+                            {t.card?.rank}
+                            {SUIT_SYMBOLS[t.card?.suit]}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
