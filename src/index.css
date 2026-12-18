@@ -168,51 +168,69 @@ body {
 /* Mobile Phones (<= 480px) */
 @media (max-width: 480px) {
   #stage-bidding {
-    max-width: 304px;
+    max-width: min(96vw, 460px);
+    gap: 5px;
+  }
+  #stage-bidding .bid-cell {
+    height: 36px;
+    font-size: 14px;
+  }
+  #stage-bidding .glossy-green-btn {
+    height: 36px;
+    font-size: 11px;
+  }
+}
+
+/* Compact vertical fallback on short phones so South's own cards are never covered */
+@media (max-width: 480px) and (max-height: 685px) {
+  #stage-bidding {
     gap: 4px;
   }
   #stage-bidding .bid-cell {
-    height: 30px;
-    font-size: 12px;
+    height: 40px;
+    font-size: 13px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 30px;
+    height: 31px;
     font-size: 10px;
+  }
+  #stage-bidding #bidding-history-rows {
+    max-height: 32px;
   }
 }
 
 /* Small Tablets & Large Phones (481px - 1024px) */
 @media (min-width: 481px) and (max-width: 1024px) {
   #stage-bidding {
-    max-width: 326px;
-    gap: 5px;
+    max-width: min(94vw, 580px);
+    gap: 6px;
   }
   #stage-bidding .bid-cell {
-    height: 32px;
-    font-size: 13px;
+    height: 42px;
+    font-size: 16px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 32px;
-    font-size: 11px;
+    height: 42px;
+    font-size: 13px;
   }
 }
 
 /* Laptops & Desktop Monitors (>= 1025px) */
 @media (min-width: 1025px) {
   #stage-bidding {
-    max-width: 304px;
-    gap: 4px;
+    max-width: 600px;
+    gap: 6px;
   }
   #stage-bidding .wood-panel {
-    padding: 4px 6px;
+    padding: 5px 8px;
   }
   #stage-bidding .bid-cell {
-    height: 28px;
-    font-size: 12px;
+    height: 38px;
+    font-size: 15px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 28px;
-    font-size: 10px;
+    height: 38px;
+    font-size: 12px;
   }
   #game-view[data-phase='BIDDING'] #hand-container-N {
     height: 50px !important;

@@ -110,12 +110,14 @@ export default function BiddingBox({
           onClick={() => {
             if (!disabled) onBid({ type: 'BID', level: lvl, denom });
           }}
-          className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5 leading-none`}
+          className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5 sm:gap-1 leading-none`}
         >
-          <span className="text-[12px] sm:text-[13px] font-black text-slate-900">{lvl}</span>
+          <span className="text-[20px] sm:text-[18px] font-black text-slate-900">{lvl}</span>
           <span
             className={`${
-              denom === 'NT' ? 'text-[11px] sm:text-xs font-black' : 'text-[15px] sm:text-[17px] leading-none'
+              denom === 'NT'
+                ? 'text-[20px] sm:text-[16px] sm:tracking-tight font-black'
+                : 'text-[24px] sm:text-[22px] leading-none'
             } ${SUIT_COLORS[denom]}`}
           >
             {SUIT_SYMBOLS[denom]}
@@ -194,8 +196,8 @@ export default function BiddingBox({
       </div>
 
       {/* Center 5x7 Color-Coded Bidding Matrix */}
-      <div className="wood-panel rounded-xl p-1 sm:p-1.5">
-        <div id="bidding-grid" className="grid grid-cols-7 gap-1">
+      <div className="wood-panel rounded-xl p-1.5 sm:p-2">
+        <div id="bidding-grid" className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {cells}
         </div>
       </div>

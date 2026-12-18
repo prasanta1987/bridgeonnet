@@ -65,7 +65,7 @@ export default function GameTable({
   const full13SideStackH = 12 * baseDesiredStep + baseSideCardH;
   const mobileMiddleH =
     isMobile && phase !== 'WAITING'
-      ? Math.min(maxMobileMiddleH, Math.max(phase === 'BIDDING' ? 296 : 260, full13SideStackH))
+      ? Math.min(maxMobileMiddleH, Math.max(phase === 'BIDDING' ? (vh > 685 ? 336 : 288) : 260, full13SideStackH))
       : null;
 
   const isPlayPhase = phase === 'PLAYING' || phase === 'DUMMY';
@@ -396,11 +396,11 @@ export default function GameTable({
           </div>
         )}
 
-        {/* WEST VERTICAL STACK (Flush Left Edge; 90-deg vertical badge in all dealt phases) */}
+        {/* WEST VERTICAL STACK (Flush Left Edge; tucked behind wide Bidding box during BIDDING) */}
         <div
           className={`${
             phase === 'BIDDING'
-              ? 'col-span-2 flex-row items-center gap-0.5'
+              ? 'absolute left-0 top-1/2 -translate-y-1/2 flex-row items-center gap-0.5 opacity-85 pointer-events-none'
               : isPlayPhase || phase === 'SUMMARY'
                 ? 'col-span-3 sm:col-span-2 flex-row items-center gap-1'
                 : 'col-span-2 flex-col items-start'
@@ -456,10 +456,14 @@ export default function GameTable({
           </div>
         </div>
 
-        {/* CENTER STAGE */}
+        {/* CENTER STAGE (Expands nearly full width during BIDDING without hiding South cards) */}
         <div
           className={`${
-            isPlayPhase || phase === 'SUMMARY' ? 'col-span-6 sm:col-span-8' : 'col-span-8'
+            phase === 'BIDDING'
+              ? 'col-span-12 px-1.5 sm:px-4'
+              : isPlayPhase || phase === 'SUMMARY'
+                ? 'col-span-6 sm:col-span-8'
+                : 'col-span-8'
           } flex flex-col items-center justify-center z-30 relative min-h-0 max-h-full`}
         >
           {recoverySeats.length > 0 && (
@@ -642,11 +646,11 @@ export default function GameTable({
           )}
         </div>
 
-        {/* EAST VERTICAL STACK (Flush Right Edge; 90-deg vertical badge in all dealt phases) */}
+        {/* EAST VERTICAL STACK (Flush Right Edge; tucked behind wide Bidding box during BIDDING) */}
         <div
           className={`${
             phase === 'BIDDING'
-              ? 'col-span-2 flex-row-reverse items-center gap-0.5'
+              ? 'absolute right-0 top-1/2 -translate-y-1/2 flex-row-reverse items-center gap-0.5 opacity-85 pointer-events-none'
               : isPlayPhase || phase === 'SUMMARY'
                 ? 'col-span-3 sm:col-span-2 flex-row-reverse items-center gap-1'
                 : 'col-span-2 flex-col items-end'
