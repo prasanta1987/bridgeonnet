@@ -1,6 +1,7 @@
 export const SEATS = ['N', 'E', 'S', 'W'];
 export const SEAT_NAMES = { N: 'North', E: 'East', S: 'South', W: 'West' };
-export const SUITS_SORT = ['S', 'H', 'D', 'C'];
+export const SUITS_SORT = ['S', 'H', 'C', 'D']; // Alternating Black -> Red -> Black -> Red for hand display
+const SUITS_RANK_ORDER = ['S', 'H', 'D', 'C'];
 export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 export const BID_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
 export const SUIT_SYMBOLS = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'NT' };
@@ -398,7 +399,7 @@ export function chooseBotBid(room, seat) {
     }
   }
 
-  const longestSuit = SUITS_SORT.slice().sort((a, b) => counts[b] - counts[a])[0];
+  const longestSuit = SUITS_RANK_ORDER.slice().sort((a, b) => counts[b] - counts[a])[0];
   if (hcp >= 13 && isBalanced && auction.highestIdx < bidIndex(3, 'NT')) {
     const b = tryBid(3, 'NT');
     if (b && partnerBids.length > 0) return b;

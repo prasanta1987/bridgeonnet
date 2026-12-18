@@ -11,7 +11,9 @@ import {
   isBidLegal,
   normalizeRoomCode,
   partnerOf,
+  rankValue,
   SEATS,
+  SUITS_SORT,
   visualToCanonical
 } from '../src/engine/bridgeEngine.js';
 
@@ -29,12 +31,25 @@ for (const mySeat of SEATS) {
   }
 }
 
-// 2. Deck deal & sort
+// 2. Deck deal & alternating Black->Red sort (S, H, C, D)
+assert.deepEqual(SUITS_SORT, ['S', 'H', 'C', 'D']);
 const hands = createSortedHands();
 const allCards = new Set();
 for (const s of SEATS) {
   assert.equal(hands[s].length, 13);
-  hands[s].forEach((c) => allCards.add(`${c.suit}${c.rank}`));
+  for (let i = 0; i < hands[s].length; i++) {
+    allCards.add(`${hands[s][i].suit}${hands[s][i].rank}`);
+    if (i > 0) {
+      const prev = hands[s][i - 1];
+      const curr = hands[s][i];
+      const prevIdx = SUITS_SORT.indexOf(prev.suit);
+      const currIdx = SUITS_SORT.indexOf(curr.suit);
+      assert.ok(currIdx >= prevIdx);
+      if (currIdx === prevIdx) {
+        assert.ok(rankValue(prev.rank) > rankValue(curr.rank));
+      }
+    }
+  }
 }
 assert.equal(allCards.size, 52);
 
