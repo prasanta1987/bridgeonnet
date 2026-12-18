@@ -7,20 +7,60 @@ export default function LobbyView({
   onPlayerNameChange,
   roomCodeInput,
   onRoomCodeChange,
+  selectedGame = 'BRIDGE',
+  onSelectGame,
   roomError,
   onDismissError,
   onCreateRoom,
   onJoinRoom,
   onPlaySolo
 }) {
+  const isHearts = selectedGame === 'HEARTS';
+
   return (
     <main id="lobby-view" className="flex-1 min-h-0 flex items-center justify-center p-3 z-30 overflow-y-auto">
       <div className="wood-panel w-full max-w-sm rounded-2xl p-4 text-center">
         <div className="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider mb-1">
-          ♠ ♥ ♦ ♣ Online Bridge Club
+          ♠ ♥ ♦ ♣ Online Card Club
         </div>
-        <h2 className="text-2xl font-black text-amber-200 tracking-tight">Grand Slam Bridge</h2>
-        <p className="text-xs text-stone-300 mt-0.5 mb-3">Play with 4 friends across any network with live voice.</p>
+        <h2 className="text-2xl font-black text-amber-200 tracking-tight">
+          {isHearts ? 'Bray (Hearts)' : 'Grand Slam Bridge'}
+        </h2>
+        <p className="text-xs text-stone-300 mt-0.5 mb-2.5">
+          {isHearts
+            ? '4-Player Bray: pass 3 cards, dodge ♥ & Q♠, lowest points wins.'
+            : 'Play with 4 friends across any network with live voice.'}
+        </p>
+
+        {/* Game Mode Selector */}
+        {onSelectGame && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/45 border border-amber-500/30 mb-3">
+            <button
+              id="btn-select-bridge"
+              type="button"
+              onClick={() => onSelectGame('BRIDGE')}
+              className={`py-1.5 rounded-lg text-xs font-black transition ${
+                !isHearts
+                  ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow border border-emerald-200/70'
+                  : 'text-stone-300 hover:text-white'
+              }`}
+            >
+              ♠ Bridge
+            </button>
+            <button
+              id="btn-select-hearts"
+              type="button"
+              onClick={() => onSelectGame('HEARTS')}
+              className={`py-1.5 rounded-lg text-xs font-black transition ${
+                isHearts
+                  ? 'bg-gradient-to-b from-rose-500 to-rose-700 text-white shadow border border-rose-200/70'
+                  : 'text-stone-300 hover:text-white'
+              }`}
+            >
+              ♥ Bray (Hearts)
+            </button>
+          </div>
+        )}
 
         {roomError && (
           <div

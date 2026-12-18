@@ -38,6 +38,18 @@ import {
   visualToCanonical,
   VULNS
 } from '../engine/bridgeEngine';
+import {
+  calculateHeartsHandResult,
+  cardPenaltyPoints,
+  chooseHeartsBotCard,
+  chooseHeartsPassCards,
+  determineHeartsTrickWinner,
+  findTwoOfClubsSeat,
+  HEARTS_PASS_CYCLE,
+  HEARTS_PASS_LABELS,
+  isHeartsCardPlayable,
+  resolveHeartsPass
+} from '../engine/heartsEngine';
 
 const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -84,6 +96,7 @@ export function useBridgeRoom(onToast) {
   });
   const [roomData, setRoomData] = useState(null);
   const [view, setView] = useState('LOBBY');
+  const [selectedGame, setSelectedGame] = useState('BRIDGE'); // 'BRIDGE' | 'HEARTS'
   const [roomError, setRoomError] = useState('');
   const [playerName, setPlayerName] = useState(() => (localStorage.getItem(STORAGE_NAME_KEY) || '').trim());
   const [roomCodeInput, setRoomCodeInput] = useState(() => {
@@ -134,6 +147,35 @@ export function useBridgeRoom(onToast) {
 
   const applyDealToRoom = (room, hands) => {
     const nextHandNumber = (room.handNumber || 0) + 1;
+    if (room.gameType === 'HEARTS') {
+      const passDir = HEARTS_PASS_CYCLE[(nextHandNumber - 1) % HEARTS_PASS_CYCLE.length];
+      if (room.lastHandSummary?.matchFinished) {
+        room.scores = { N: 0, E: 0, S: 0, W: 0 };
+      } else {
+        room.scores = room.scores || { N: 0, E: 0, S: 0, W: 0 };
+      }
+      room.handNumber = nextHandNumber;
+      room.dealer = nextSeat(room.dealer || 'W');
+      room.hands = hands;
+      room.passDir = passDir;
+      room.passSubmissions = {};
+      room.heartsBroken = false;
+      room.handPoints = { N: 0, E: 0, S: 0, W: 0 };
+      room.tricksTaken = { N: 0, E: 0, S: 0, W: 0 };
+      room.currentTrick = [];
+      room.lastTrick = null;
+      room.lastHandSummary = null;
+      if (passDir === 'HOLD') {
+        room.phase = 'PLAYING';
+        room.turn = findTwoOfClubsSeat(hands);
+      } else {
+        room.phase = 'PASSING';
+        room.turn = null;
+      }
+      room.logs = appendLog(room.logs, `--- Bray Hand #${nextHandNumber} dealt (${HEARTS_PASS_LABELS[passDir]}) ---`);
+      return room;
+    }
+
     const nextDealer = nextHandNumber === 1 ? 'N' : nextSeat(room.dealer || 'N');
     const nextVuln = VULNS[(nextHandNumber - 1) % 4];
     room.phase = 'BIDDING';
@@ -248,6 +290,25 @@ export function useBridgeRoom(onToast) {
     const cardIdx = hand.findIndex(c => c.suit === card.suit && c.rank === card.rank);
     if (cardIdx === -1) return null;
 
+    if (room.gameType === 'HEARTS') {
+      const tricksPlayed = SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0);
+      if (!isHeartsCardPlayable(card, hand, trick, tricksPlayed, Boolean(room.heartsBroken))) return null;
+
+      const nextHand = hand.slice();
+      nextHand.splice(cardIdx, 1);
+      room.hands = { ...(room.hands || {}), [seat]: nextHand };
+      trick.push({ seat, card });
+      room.currentTrick = trick;
+
+      if (card.suit === 'H' && !room.heartsBroken) {
+        room.heartsBroken = true;
+        const breakerName = room.seats?.[seat]?.name || seat;
+        room.logs = appendLog(room.logs, `♥ ${breakerName} broke Hearts!`);
+      }
+      room.turn = trick.length < 4 ? nextSeat(seat) : null;
+      return room;
+    }
+
     if (trick.length > 0) {
       const leadSuit = trick[0].card.suit;
       const hasLead = hand.some(c => c.suit === leadSuit);
@@ -293,6 +354,47 @@ export function useBridgeRoom(onToast) {
     if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return null;
     const trick = normArr(room.currentTrick);
     if (trick.length !== 4) return null;
+
+    if (room.gameType === 'HEARTS') {
+      const playedCount = SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0);
+      const key = `${room.handNumber}_${playedCount}_${trick.map(t => t.seat + t.card.suit + t.card.rank).join(',')}`;
+      if (key !== expectedKey) return null;
+
+      const winner = determineHeartsTrickWinner(trick);
+      const trickPts = trick.reduce((s, t) => s + cardPenaltyPoints(t.card), 0);
+      room.tricksTaken = { ...(room.tricksTaken || { N: 0, E: 0, S: 0, W: 0 }) };
+      room.tricksTaken[winner] = (room.tricksTaken[winner] || 0) + 1;
+      room.handPoints = { ...(room.handPoints || { N: 0, E: 0, S: 0, W: 0 }) };
+      room.handPoints[winner] = (room.handPoints[winner] || 0) + trickPts;
+      room.lastTrick = { winner, cards: trick.map((t) => ({ seat: t.seat, card: t.card })) };
+      room.currentTrick = [];
+
+      const winName = room.seats?.[winner]?.name || winner;
+      room.logs = appendLog(
+        room.logs,
+        `${winName} wins the trick${trickPts > 0 ? ` (+${trickPts} pts)` : ''}.`
+      );
+
+      if (playedCount + 1 >= 13) {
+        const res = calculateHeartsHandResult(room.handPoints, room.scores, room.seats);
+        room.scores = res.cumulativeBySeat;
+        room.lastHandSummary = {
+          headline: res.headline,
+          shotMoonBy: res.shotMoonBy,
+          matchFinished: res.matchFinished,
+          winnerSeat: res.winnerSeat,
+          deltaBySeat: res.deltaBySeat,
+          cumulativeBySeat: res.cumulativeBySeat
+        };
+        room.phase = 'SUMMARY';
+        room.turn = null;
+        room.logs = appendLog(room.logs, res.headline);
+      } else {
+        room.turn = winner;
+      }
+      return room;
+    }
+
     const key = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick
       .map(t => t.seat + t.card.suit + t.card.rank)
       .join(',')}`;
@@ -328,6 +430,81 @@ export function useBridgeRoom(onToast) {
     }
     return room;
   };
+
+  const applyHeartsPassToRoom = (room, seat, cards) => {
+    if (!room || room.gameType !== 'HEARTS' || room.phase !== 'PASSING') return null;
+    const cleanCards = normArr(cards).slice(0, 3);
+    if (cleanCards.length !== 3) return null;
+
+    room.passSubmissions = { ...(room.passSubmissions || {}), [seat]: cleanCards };
+
+    if (SEATS.every((s) => normArr(room.passSubmissions[s]).length === 3)) {
+      room.hands = resolveHeartsPass(room.hands, room.passSubmissions, room.passDir || 'LEFT');
+      room.passSubmissions = {};
+      room.phase = 'PLAYING';
+      room.turn = findTwoOfClubsSeat(room.hands);
+      const leadName = room.seats?.[room.turn]?.name || room.turn;
+      room.logs = appendLog(room.logs, `Cards passed (${room.passDir}). ${leadName} leads 2♣.`);
+    }
+    return room;
+  };
+
+  const submitHeartsPass = useCallback(async (cards, targetRoomId = roomId) => {
+    const activeUid = isSoloRef.current ? SOLO_UID : myUid;
+    const mySeat = findMySeat(roomDataRef.current?.seats, activeUid);
+    if (!mySeat) return;
+
+    if (isSoloRef.current) {
+      setRoomData((prev) => {
+        if (!prev) return prev;
+        const updated = applyHeartsPassToRoom({ ...prev }, mySeat, cards);
+        return updated || prev;
+      });
+      return;
+    }
+
+    if (!targetRoomId) return;
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room) return null;
+      const updated = applyHeartsPassToRoom(room, mySeat, cards);
+      return updated || undefined;
+    });
+  }, [myUid, roomId]);
+
+  const autoSubmitHeartsBotPasses = useCallback(async (targetRoomId) => {
+    if (isSoloRef.current) {
+      setRoomData((prev) => {
+        if (!prev || prev.gameType !== 'HEARTS' || prev.phase !== 'PASSING') return prev;
+        let next = { ...prev, passSubmissions: { ...(prev.passSubmissions || {}) } };
+        let changed = false;
+        for (const s of SEATS) {
+          if (next.seats?.[s]?.isBot && normArr(next.passSubmissions[s]).length !== 3) {
+            const picked = chooseHeartsPassCards(next.hands?.[s]);
+            const updated = applyHeartsPassToRoom(next, s, picked);
+            if (updated) {
+              next = updated;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prev;
+      });
+      return;
+    }
+
+    if (!targetRoomId) return;
+    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+      if (!room || room.gameType !== 'HEARTS' || room.phase !== 'PASSING') return;
+      let changed = false;
+      for (const s of SEATS) {
+        if (room.seats?.[s]?.isBot && normArr(room.passSubmissions?.[s]).length !== 3) {
+          const picked = chooseHeartsPassCards(room.hands?.[s]);
+          if (applyHeartsPassToRoom(room, s, picked)) changed = true;
+        }
+      }
+      return changed ? room : undefined;
+    });
+  }, []);
 
   const resolveCompletedTrick = useCallback(async (targetRoomId, expectedKey) => {
     if (isSoloRef.current) {
@@ -457,10 +634,32 @@ export function useBridgeRoom(onToast) {
       }
     }
 
+    if (room.gameType === 'HEARTS' && room.phase === 'PASSING') {
+      const missingBotPass = SEATS.some(
+        (s) => room.seats?.[s]?.isBot && normArr(room.passSubmissions?.[s]).length !== 3
+      );
+      if (missingBotPass) {
+        const pKey = `${room.handNumber}_hearts_bot_pass`;
+        if (botActionKeyRef.current !== pKey) {
+          botActionKeyRef.current = pKey;
+          clearTimeout(botTimerRef.current);
+          botTimerRef.current = setTimeout(() => {
+            botActionKeyRef.current = null;
+            autoSubmitHeartsBotPasses(targetRoomId);
+          }, 450);
+        }
+      }
+      return;
+    }
+
     if (room.phase === 'PLAYING' || room.phase === 'DUMMY') {
       const trick = normArr(room.currentTrick);
       if (trick.length === 4) {
-        const tKey = `${room.handNumber}_${(room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0)}_${trick
+        const playedSoFar =
+          room.gameType === 'HEARTS'
+            ? SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0)
+            : (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+        const tKey = `${room.handNumber}_${playedSoFar}_${trick
           .map(t => t.seat + t.card.suit + t.card.rank)
           .join(',')}`;
         if (trickKeyRef.current !== tKey) {
@@ -480,6 +679,7 @@ export function useBridgeRoom(onToast) {
     const seatInfo = room.seats?.[turnSeat];
     const isBotTurn = Boolean(seatInfo?.isBot);
     const isDummyByBotDeclarer =
+      room.gameType !== 'HEARTS' &&
       (room.phase === 'PLAYING' || room.phase === 'DUMMY') &&
       room.contract?.dummy === turnSeat &&
       Boolean(room.seats?.[room.contract.declarer]?.isBot);
@@ -499,11 +699,16 @@ export function useBridgeRoom(onToast) {
       }
     } else if ((room.phase === 'PLAYING' || room.phase === 'DUMMY') && (isBotTurn || isDummyByBotDeclarer)) {
       const humanDeclarerOnBotDummy =
-        room.contract?.dummy === turnSeat && !room.seats?.[room.contract.declarer]?.isBot;
+        room.gameType !== 'HEARTS' &&
+        room.contract?.dummy === turnSeat &&
+        !room.seats?.[room.contract.declarer]?.isBot;
       if (humanDeclarerOnBotDummy) return;
 
       const trickLen = normArr(room.currentTrick).length;
-      const playedCount = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
+      const playedCount =
+        room.gameType === 'HEARTS'
+          ? SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0)
+          : (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
       const cKey = `${room.handNumber}_play_${playedCount}_${trickLen}_${turnSeat}`;
       if (botActionKeyRef.current !== cKey) {
         botActionKeyRef.current = cKey;
@@ -512,13 +717,14 @@ export function useBridgeRoom(onToast) {
           botActionKeyRef.current = null;
           const latest = roomDataRef.current;
           if (latest && (latest.phase === 'PLAYING' || latest.phase === 'DUMMY') && latest.turn === turnSeat) {
-            const card = chooseBotCard(latest, turnSeat);
+            const card =
+              latest.gameType === 'HEARTS' ? chooseHeartsBotCard(latest, turnSeat) : chooseBotCard(latest, turnSeat);
             if (card) submitPlayCard(turnSeat, card, targetRoomId);
           }
         }, 650);
       }
     }
-  }, [dealNewHand, resolveCompletedTrick, submitBid, submitPlayCard]);
+  }, [autoSubmitHeartsBotPasses, dealNewHand, resolveCompletedTrick, submitBid, submitPlayCard]);
 
   const subscribeToRoom = useCallback((targetRoomId, uid) => {
     cleanupRoomListeners();
@@ -611,7 +817,9 @@ export function useBridgeRoom(onToast) {
         newRoomId = generateRoomCode();
       }
 
+      const isHearts = selectedGame === 'HEARTS';
       const initialRoom = {
+        gameType: selectedGame,
         creatorUid: uid,
         hostUid: uid,
         createdAt: serverTimestamp(),
@@ -632,9 +840,12 @@ export function useBridgeRoom(onToast) {
         dummyRevealed: false,
         currentTrick: [],
         tricksWon: { NS: 0, EW: 0 },
-        scores: { NS: 0, EW: 0 },
+        tricksTaken: { N: 0, E: 0, S: 0, W: 0 },
+        handPoints: { N: 0, E: 0, S: 0, W: 0 },
+        heartsBroken: false,
+        scores: isHearts ? { N: 0, E: 0, S: 0, W: 0 } : { NS: 0, EW: 0 },
         lastHandSummary: null,
-        logs: [`${cleanName} created table ${newRoomId}.`]
+        logs: [`${cleanName} created ${isHearts ? 'Bray (Hearts)' : 'Bridge'} table ${newRoomId}.`]
       };
 
       await set(ref(db, `rooms/${newRoomId}`), initialRoom);
@@ -648,7 +859,7 @@ export function useBridgeRoom(onToast) {
       setRoomError(msg);
       onToast?.(msg);
     }
-  }, [myUid, onToast, playerName, subscribeToRoom]);
+  }, [myUid, onToast, playerName, selectedGame, subscribeToRoom]);
 
   const joinRoom = useCallback(async (overrideCode, uidOverride, nameOverride) => {
     setRoomError('');
@@ -784,39 +995,70 @@ export function useBridgeRoom(onToast) {
     }
 
     const hands = createSortedHands();
-    const soloRoom = {
-      hostUid: SOLO_UID,
-      phase: 'BIDDING',
-      handNumber: 1,
-      dealer: 'N',
-      vulnerability: 'None',
-      turn: 'N',
-      seats: {
-        N: { uid: 'bot_N', name: BOT_NAMES.N, isBot: true },
-        E: { uid: 'bot_E', name: BOT_NAMES.E, isBot: true },
-        S: { uid: SOLO_UID, name: cleanName, isBot: false },
-        W: { uid: 'bot_W', name: BOT_NAMES.W, isBot: true }
-      },
-      hands,
-      bids: [],
-      contract: null,
-      dummyRevealed: false,
-      currentTrick: [],
-      tricksWon: { NS: 0, EW: 0 },
-      scores: { NS: 0, EW: 0 },
-      lastHandSummary: null,
-      logs: [
-        `${cleanName} started a Solo match vs 3 AI bots.`,
-        `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`
-      ]
-    };
+    const isHearts = selectedGame === 'HEARTS';
+    const soloRoom = isHearts
+      ? {
+          gameType: 'HEARTS',
+          hostUid: SOLO_UID,
+          phase: 'PASSING',
+          handNumber: 1,
+          dealer: 'N',
+          passDir: 'LEFT',
+          passSubmissions: {},
+          heartsBroken: false,
+          turn: null,
+          seats: {
+            N: { uid: 'bot_N', name: BOT_NAMES.N, isBot: true },
+            E: { uid: 'bot_E', name: BOT_NAMES.E, isBot: true },
+            S: { uid: SOLO_UID, name: cleanName, isBot: false },
+            W: { uid: 'bot_W', name: BOT_NAMES.W, isBot: true }
+          },
+          hands,
+          currentTrick: [],
+          lastTrick: null,
+          tricksTaken: { N: 0, E: 0, S: 0, W: 0 },
+          handPoints: { N: 0, E: 0, S: 0, W: 0 },
+          scores: { N: 0, E: 0, S: 0, W: 0 },
+          lastHandSummary: null,
+          logs: [
+            `${cleanName} started Solo Bray (Hearts) vs 3 AI bots.`,
+            `--- Bray Hand #1 dealt (Pass 3 Left) ---`
+          ]
+        }
+      : {
+          gameType: 'BRIDGE',
+          hostUid: SOLO_UID,
+          phase: 'BIDDING',
+          handNumber: 1,
+          dealer: 'N',
+          vulnerability: 'None',
+          turn: 'N',
+          seats: {
+            N: { uid: 'bot_N', name: BOT_NAMES.N, isBot: true },
+            E: { uid: 'bot_E', name: BOT_NAMES.E, isBot: true },
+            S: { uid: SOLO_UID, name: cleanName, isBot: false },
+            W: { uid: 'bot_W', name: BOT_NAMES.W, isBot: true }
+          },
+          hands,
+          bids: [],
+          contract: null,
+          dummyRevealed: false,
+          currentTrick: [],
+          tricksWon: { NS: 0, EW: 0 },
+          scores: { NS: 0, EW: 0 },
+          lastHandSummary: null,
+          logs: [
+            `${cleanName} started a Solo match vs 3 AI bots.`,
+            `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`
+          ]
+        };
 
     setIsSolo(true);
     setRoomId('SOLO');
     setRoomData(soloRoom);
     setView('GAME');
-    onToast?.('Solo game started (offline vs 3 bots)');
-  }, [cleanupRoomListeners, onToast, playerName]);
+    onToast?.(`Solo ${isHearts ? 'Bray (Hearts)' : 'Bridge'} started (offline vs 3 bots)`);
+  }, [cleanupRoomListeners, onToast, playerName, selectedGame]);
 
   const swapSeats = useCallback(async (visualSeatA, visualSeatB) => {
     const activeRoom = roomDataRef.current;
@@ -1035,6 +1277,25 @@ export function useBridgeRoom(onToast) {
       return;
     }
 
+    if (room.gameType === 'HEARTS') {
+      if (room.phase === 'PASSING') {
+        const picked = chooseHeartsPassCards(room.hands?.[mySeat]);
+        onToast?.(`Pass Hint: ${picked.map((c) => `${c.rank}${SUIT_SYMBOLS[c.suit]}`).join(' ')}`);
+        return;
+      }
+      if (room.phase === 'PLAYING') {
+        if (room.turn !== mySeat) {
+          onToast?.('Wait for your turn to play');
+          return;
+        }
+        const card = chooseHeartsBotCard(room, mySeat);
+        if (card) onToast?.(`Suggested Play: ${card.rank}${SUIT_SYMBOLS[card.suit]}`);
+        return;
+      }
+      onToast?.('Deal cards to start playing Bray');
+      return;
+    }
+
     if (room.phase === 'BIDDING') {
       if (room.turn !== mySeat) {
         onToast?.('Wait for your turn to bid');
@@ -1190,8 +1451,40 @@ export function useBridgeRoom(onToast) {
       roomData.turn === mySeat &&
       isBidLegal({ type: 'REDOUBLE' }, mySeat, auction);
 
+    const gameType = roomData.gameType === 'HEARTS' ? 'HEARTS' : 'BRIDGE';
+    const rawHandPoints = roomData.handPoints || {};
+    const rawTricksTaken = roomData.tricksTaken || {};
+    const rawPassSubs = roomData.passSubmissions || {};
+    const rotatedHandPoints = {};
+    const rotatedTricksTaken = {};
+    const rotatedHeartsScores = {};
+    const rotatedPassSubmittedSeats = {};
+
+    SEATS.forEach((vSeat) => {
+      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+      rotatedHandPoints[vSeat] = rawHandPoints[cSeat] || 0;
+      rotatedTricksTaken[vSeat] = rawTricksTaken[cSeat] || 0;
+      rotatedHeartsScores[vSeat] = roomData.scores?.[cSeat] || 0;
+      rotatedPassSubmittedSeats[vSeat] = normArr(rawPassSubs[cSeat]).length === 3;
+    });
+
     let turnBannerText = '';
-    if (roomData.phase === 'PLAYING' || roomData.phase === 'DUMMY') {
+    if (gameType === 'HEARTS' && roomData.phase === 'PLAYING') {
+      if (rotatedTrick.length === 4) {
+        turnBannerText = 'Trick complete...';
+      } else {
+        const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
+        const leadSuit = rotatedTrick[0]?.card?.suit;
+        const totalTricks = SEATS.reduce((sum, s) => sum + (rawTricksTaken[s] || 0), 0);
+        const prefix =
+          !isSpectator && rotatedTurn === 'S'
+            ? totalTricks === 0 && rotatedTrick.length === 0
+              ? 'Your Turn — Lead 2♣'
+              : 'Your Turn'
+            : `Turn: ${turnName}`;
+        turnBannerText = leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead card`;
+      }
+    } else if (roomData.phase === 'PLAYING' || roomData.phase === 'DUMMY') {
       if (rotatedTrick.length === 4) {
         turnBannerText = 'Trick complete...';
       } else {
@@ -1227,7 +1520,22 @@ export function useBridgeRoom(onToast) {
     }
 
     let rotatedSummary = roomData.lastHandSummary || null;
-    if (rotatedSummary?.breakdown) {
+    if (gameType === 'HEARTS' && rotatedSummary) {
+      const rotatedDelta = {};
+      const rotatedCumul = {};
+      SEATS.forEach((vSeat) => {
+        const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+        rotatedDelta[vSeat] = rotatedSummary.deltaBySeat?.[cSeat] ?? 0;
+        rotatedCumul[vSeat] = rotatedSummary.cumulativeBySeat?.[cSeat] ?? 0;
+      });
+      rotatedSummary = {
+        ...rotatedSummary,
+        shotMoonBy: rotatedSummary.shotMoonBy ? canonicalToVisual(rotatedSummary.shotMoonBy, perspectiveSeat) : null,
+        winnerSeat: rotatedSummary.winnerSeat ? canonicalToVisual(rotatedSummary.winnerSeat, perspectiveSeat) : null,
+        deltaBySeat: rotatedDelta,
+        cumulativeBySeat: rotatedCumul
+      };
+    } else if (rotatedSummary?.breakdown) {
       const bd = rotatedSummary.breakdown;
       const flipPair = (arr) => (flipTeams ? [arr?.[1] || 0, arr?.[0] || 0] : [arr?.[0] || 0, arr?.[1] || 0]);
       const visDecl = canonicalToVisual(bd.declarerSeat, perspectiveSeat);
@@ -1259,6 +1567,7 @@ export function useBridgeRoom(onToast) {
 
     return {
       roomCode: roomId,
+      gameType,
       isHost: isSolo || roomData.hostUid === activeUid,
       phase: roomData.phase || 'WAITING',
       isSpectator,
@@ -1272,7 +1581,13 @@ export function useBridgeRoom(onToast) {
       currentTrick: rotatedTrick,
       lastTrick: rotatedLastTrick,
       tricksWon: rotatedTricks,
-      scores: rotatedScores,
+      tricksTaken: rotatedTricksTaken,
+      handPoints: rotatedHandPoints,
+      heartsBroken: Boolean(roomData.heartsBroken),
+      passDir: roomData.passDir || 'LEFT',
+      passSubmitted: Boolean(!isSpectator && normArr(rawPassSubs[mySeat]).length === 3),
+      passSubmittedSeats: rotatedPassSubmittedSeats,
+      scores: gameType === 'HEARTS' ? rotatedHeartsScores : rotatedScores,
       lastBidIndex: auction.highestIdx,
       lastBidsBySeat: rotatedLastBids,
       bids: rotatedBids,
@@ -1291,6 +1606,8 @@ export function useBridgeRoom(onToast) {
     roomId,
     view,
     viewState,
+    selectedGame,
+    setSelectedGame,
     roomError,
     clearRoomError: () => setRoomError(''),
     playerName,
@@ -1309,6 +1626,7 @@ export function useBridgeRoom(onToast) {
     leaveRoom,
     handleLocalBid,
     handleLocalPlayCard,
+    submitHeartsPass,
     getHint
   };
 }

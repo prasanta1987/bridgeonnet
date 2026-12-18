@@ -229,18 +229,18 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         from: myUid,
         sessionId: localSessionIdRef.current,
         ...payload
-      }).catch(() => {});
+      }).catch(() => { });
     },
     [roomId, myUid]
   );
 
   const unlockRemoteAudio = useCallback(() => {
     if (audioCtxRef.current?.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
+      audioCtxRef.current.resume().catch(() => { });
     }
     Object.values(peerConnectionsRef.current).forEach((entry) => {
       if (entry.audioEl && entry.audioEl.paused) {
-        entry.audioEl.play().catch(() => {});
+        entry.audioEl.play().catch(() => { });
       }
     });
   }, []);
@@ -389,11 +389,11 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           } else {
             document.body.appendChild(audioEl);
           }
-          audioEl.play().catch(() => {});
+          audioEl.play().catch(() => { });
           entry.audioEl = audioEl;
         } else {
           entry.audioEl.srcObject = stream;
-          if (entry.audioEl.paused) entry.audioEl.play().catch(() => {});
+          if (entry.audioEl.paused) entry.audioEl.play().catch(() => { });
         }
         entry.analyser = attachAnalyser(stream);
       };
@@ -508,7 +508,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
             await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
             for (const cand of activeEntry.iceQueue) {
-              await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => { });
             }
             activeEntry.iceQueue = [];
 
@@ -525,7 +525,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
             try {
               await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
               for (const cand of activeEntry.iceQueue) {
-                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => { });
               }
               activeEntry.iceQueue = [];
             } finally {
@@ -534,7 +534,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           } else if (sig.type === 'candidate' && sig.candidate) {
             if (activeEntry.ignoreOffer) return;
             if (pc.remoteDescription && pc.remoteDescription.type) {
-              await pc.addIceCandidate(new RTCIceCandidate(sig.candidate)).catch(() => {});
+              await pc.addIceCandidate(new RTCIceCandidate(sig.candidate)).catch(() => { });
             } else {
               activeEntry.iceQueue.push(sig.candidate);
             }
@@ -561,7 +561,11 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
         });
         stream.getAudioTracks().forEach((t) => {
           t.enabled = !muted;
@@ -575,7 +579,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         }
         if (audioCtxRef.current) {
           if (audioCtxRef.current.state === 'suspended') {
-            await audioCtxRef.current.resume().catch(() => {});
+            await audioCtxRef.current.resume().catch(() => { });
           }
           localAnalyserRef.current = attachAnalyser(stream);
         }
@@ -629,7 +633,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       localStreamRef.current = null;
     }
     if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current.close().catch(() => { });
       audioCtxRef.current = null;
     }
     localAnalyserRef.current = null;
@@ -638,7 +642,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     setPeerRouteByUid({});
 
     if (localVoiceDbRef.current) {
-      remove(localVoiceDbRef.current).catch(() => {});
+      remove(localVoiceDbRef.current).catch(() => { });
       localVoiceDbRef.current = null;
     }
   }, [closePeer, resetVuMeter]);
@@ -675,7 +679,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         localVoiceDbRef.current = vRef;
 
         // Clear leftover signals from any prior crashed session before subscribing
-        await remove(mySignalsRef).catch(() => {});
+        await remove(mySignalsRef).catch(() => { });
         onDisconnect(vRef).remove();
         onDisconnect(mySignalsRef).remove();
         await set(vRef, {
@@ -695,13 +699,13 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
               muted: isMutedRef.current,
               sessionId: localSessionIdRef.current,
               updatedAt: serverTimestamp()
-            }).catch(() => {});
+            }).catch(() => { });
           }
         });
 
         signalsUnsubRef.current = onChildAdded(mySignalsRef, (snap) => {
           const sig = snap.val();
-          remove(snap.ref).catch(() => {});
+          remove(snap.ref).catch(() => { });
           if (sig) handleIncomingSignal(sig.from, sig);
         });
 
@@ -819,7 +823,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       isMutedRef.current = false;
       setIsMuted(false);
       if (localVoiceDbRef.current) {
-        update(localVoiceDbRef.current, { muted: false, updatedAt: serverTimestamp() }).catch(() => {});
+        update(localVoiceDbRef.current, { muted: false, updatedAt: serverTimestamp() }).catch(() => { });
       }
       return;
     }
@@ -835,7 +839,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       if (myUid) setSpeakingState(myUid, false);
     }
     if (localVoiceDbRef.current) {
-      update(localVoiceDbRef.current, { muted: nextMuted, updatedAt: serverTimestamp() }).catch(() => {});
+      update(localVoiceDbRef.current, { muted: nextMuted, updatedAt: serverTimestamp() }).catch(() => { });
     }
   }, [
     joinVoice,

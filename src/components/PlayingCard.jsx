@@ -11,6 +11,7 @@ export default function PlayingCard({
   small = false,
   sideFace = null, // 'W' | 'E' | null — sideways edge-stacked Dummy card
   canClick = false,
+  allowSelect = false,
   onClick,
   style
 }) {
@@ -38,10 +39,17 @@ export default function PlayingCard({
     return <CardBack sizeCls={sizeCls} style={style} />;
   }
 
-  const interactiveCls = playable ? 'playable' : canClick ? 'unplayable' : '';
+  const isInteractive = playable || allowSelect;
+  const interactiveCls = playable
+    ? 'playable'
+    : allowSelect
+      ? 'cursor-pointer hover:-translate-y-1'
+      : canClick
+        ? 'unplayable'
+        : '';
 
   const handleClick = (e) => {
-    if (!playable || !onClick) return;
+    if (!isInteractive || !onClick) return;
     e.stopPropagation();
     onClick(card);
   };
@@ -55,7 +63,7 @@ export default function PlayingCard({
         sizeCls={sizeCls}
         interactiveCls={interactiveCls}
         style={style}
-        onClick={playable && onClick ? handleClick : undefined}
+        onClick={isInteractive && onClick ? handleClick : undefined}
       />
     );
   }
@@ -68,7 +76,7 @@ export default function PlayingCard({
       sizeCls={sizeCls}
       interactiveCls={interactiveCls}
       style={style}
-      onClick={playable && onClick ? handleClick : undefined}
+      onClick={isInteractive && onClick ? handleClick : undefined}
     />
   );
 }

@@ -1,15 +1,23 @@
 import React, { useRef, useState } from 'react';
 import { SEAT_NAMES } from '../engine/bridgeEngine';
 
-const WAITING_CARDS = [
+const BRIDGE_WAITING_CARDS = [
   { seat: 'N', title: 'NORTH (Partner)', style: 'bg-emerald-950/90 border-emerald-500/45', labelColor: 'text-emerald-400' },
   { seat: 'S', title: 'SOUTH (You)', style: 'bg-emerald-950/90 border-emerald-500/45', labelColor: 'text-emerald-400' },
   { seat: 'E', title: 'EAST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' },
   { seat: 'W', title: 'WEST (Team 2)', style: 'bg-amber-950/75 border-amber-500/45', labelColor: 'text-amber-400' }
 ];
 
+const HEARTS_WAITING_CARDS = [
+  { seat: 'N', title: 'NORTH (Top)', style: 'bg-stone-900/90 border-white/25', labelColor: 'text-rose-300' },
+  { seat: 'S', title: 'SOUTH (You)', style: 'bg-emerald-950/90 border-emerald-500/45', labelColor: 'text-emerald-400' },
+  { seat: 'E', title: 'EAST (Right)', style: 'bg-stone-900/90 border-white/25', labelColor: 'text-rose-300' },
+  { seat: 'W', title: 'WEST (Left)', style: 'bg-stone-900/90 border-white/25', labelColor: 'text-rose-300' }
+];
+
 export default function WaitingSeatsModal({
   seats,
+  gameType = 'BRIDGE',
   isHost = true,
   peerStatusByUid = {},
   onSwapSeats,
@@ -51,12 +59,20 @@ export default function WaitingSeatsModal({
         </span>
       </div>
       <p className="text-[10px] text-stone-300 mb-2 text-left">
-        Partners: <span className="text-emerald-300 font-bold">North &amp; South</span> vs{' '}
-        <span className="text-amber-300 font-bold">East &amp; West</span>
+        {gameType === 'HEARTS' ? (
+          <>
+            Mode: <span className="text-rose-300 font-bold">Bray (Hearts)</span> · Individual points (lowest wins)
+          </>
+        ) : (
+          <>
+            Partners: <span className="text-emerald-300 font-bold">North &amp; South</span> vs{' '}
+            <span className="text-amber-300 font-bold">East &amp; West</span>
+          </>
+        )}
       </p>
 
       <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-        {WAITING_CARDS.map(({ seat, title, style, labelColor }) => {
+        {(gameType === 'HEARTS' ? HEARTS_WAITING_CARDS : BRIDGE_WAITING_CARDS).map(({ seat, title, style, labelColor }) => {
           const isSelected = selectedSeat === seat;
           const isDragOver = dragOverSeat === seat;
           return (

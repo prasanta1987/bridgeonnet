@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import { SEATS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import { cardId, isHeartsCardPlayable } from '../engine/heartsEngine';
 import BiddingBox from './BiddingBox';
+import HeartsPassPanel from './HeartsPassPanel';
+import HeartsSummaryModal from './HeartsSummaryModal';
 import PlayingCard from './PlayingCard';
 import DuplicateScorecardModal from './SummaryModal';
 import VoiceRouteBadge from './VoiceRouteBadge';
@@ -20,12 +23,14 @@ export default function GameTable({
   onNextHand,
   onSummarySwap,
   onBid,
-  onPlayCard
+  onPlayCard,
+  onSubmitPass
 }) {
   const [viewport, setViewport] = useState(() => ({
     w: window.innerWidth,
     h: window.innerHeight
   }));
+  const [passSelection, setPassSelection] = useState([]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -34,6 +39,7 @@ export default function GameTable({
   }, []);
 
   const {
+    gameType = 'BRIDGE',
     phase,
     isHost = true,
     isSpectator,
@@ -47,6 +53,12 @@ export default function GameTable({
     currentTrick,
     lastTrick,
     tricksWon,
+    tricksTaken = {},
+    handPoints = {},
+    heartsBroken = false,
+    passDir = 'LEFT',
+    passSubmitted = false,
+    passSubmittedSeats = {},
     lastBidIndex,
     bids,
     canDouble,
@@ -55,6 +67,25 @@ export default function GameTable({
     lastHandSummary,
     scores
   } = viewState;
+
+  const isHearts = gameType === 'HEARTS';
+
+  useEffect(() => {
+    if (!isHearts || phase !== 'PASSING' || passSubmitted) {
+      setPassSelection([]);
+    }
+  }, [isHearts, phase, passSubmitted]);
+
+  const togglePassCard = (card) => {
+    const id = cardId(card);
+    setPassSelection((prev) => {
+      if (prev.some((c) => cardId(c) === id)) {
+        return prev.filter((c) => cardId(c) !== id);
+      }
+      if (prev.length >= 3) return prev;
+      return [...prev, card];
+    });
+  };
 
   const vw = viewport.w;
   const vh = viewport.h;
@@ -120,7 +151,13 @@ export default function GameTable({
         })
       : [];
 
+  const totalHeartsTricks = SEATS.reduce((sum, s) => sum + (tricksTaken?.[s] || 0), 0);
+
   const handleCardPress = (seat, card) => {
+    if (isHearts && phase === 'PASSING' && seat === 'S') {
+      togglePassCard(card);
+      return;
+    }
     onPlayCard(seat, card);
   };
 
@@ -129,15 +166,25 @@ export default function GameTable({
     const cards = hands?.[seat] || [];
     const isSouth = seat === 'S';
     const isSide = seat === 'W' || seat === 'E';
-    const isDummySeat = Boolean(contract && contract.dummy === seat);
+    const isDummySeat = !isHearts && Boolean(contract && contract.dummy === seat);
     const faceUp = (isSouth && !isSpectator) || (isDummySeat && dummyRevealed) || phase === 'SUMMARY';
-    const localControlsSeat = !isSpectator && ((isSouth && !isLocalDummy) || (isDummySeat && isLocalDeclarer));
-    const canPlay = isPlayPhase && trickInProgress && turn === seat && localControlsSeat;
+    const isPassSelecting = isHearts && phase === 'PASSING' && isSouth && !isSpectator && !passSubmitted;
+    const localControlsSeat = isHearts
+      ? !isSpectator && isSouth
+      : !isSpectator && ((isSouth && !isLocalDummy) || (isDummySeat && isLocalDeclarer));
+    const canPlay = isPassSelecting || (isPlayPhase && trickInProgress && turn === seat && localControlsSeat);
     const hasLead = leadSuit ? cards.some((c) => c.suit === leadSuit) : false;
 
-    const playableFlags = cards.map((c) => canPlay && (!leadSuit || !hasLead || c.suit === leadSuit));
+    const playableFlags = cards.map((c) => {
+      if (!canPlay) return false;
+      if (isPassSelecting) return passSelection.some((p) => cardId(p) === cardId(c));
+      if (isHearts) {
+        return isHeartsCardPlayable(c, cards, currentTrick, totalHeartsTricks, heartsBroken);
+      }
+      return !leadSuit || !hasLead || c.suit === leadSuit;
+    });
     const playableCount = playableFlags.filter(Boolean).length;
-    const hasSplit = canPlay && playableCount > 0 && playableCount < cards.length;
+    const hasSplit = !isPassSelecting && canPlay && playableCount > 0 && playableCount < cards.length;
 
     if (isSide) {
       const isStretched = isStretchedSide;
@@ -270,13 +317,18 @@ export default function GameTable({
           card={card}
           faceUp={faceUp}
           playable={ok}
+          allowSelect={isPassSelecting}
           expanded={hasSplit && ok}
           shrunk={hasSplit && !ok}
           isSouth={isSouth}
           small={!isSouth}
-          canClick={canPlay}
+          canClick={canPlay && !isPassSelecting}
           onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
-          style={{ marginLeft: marginLeftVal, zIndex: idx + 1 }}
+          style={{
+            marginLeft: marginLeftVal,
+            zIndex: idx + 1,
+            transform: isPassSelecting && ok ? 'translateY(-12px) scale(1.06)' : undefined
+          }}
         />
       );
     });
@@ -357,19 +409,24 @@ export default function GameTable({
               </span>
             )}
             <VoiceRouteBadge route={getSeatRoute('N')} />
-            {contract?.declarer === 'N' && (
+            {!isHearts && contract?.declarer === 'N' && (
               <span id="seat-role-N" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                 DECL
               </span>
             )}
-            {contract?.dummy === 'N' && (
+            {!isHearts && contract?.dummy === 'N' && (
               <span id="seat-role-N" className="text-[9px] px-1 rounded bg-emerald-600 text-white font-extrabold">
                 DUMMY
               </span>
             )}
+            {isHearts && phase !== 'WAITING' && (
+              <span className="text-[9px] px-1 rounded bg-rose-950/90 border border-rose-400/50 text-rose-200 font-black">
+                {handPoints?.N || 0}p
+              </span>
+            )}
           </div>
 
-          {phase === 'BIDDING' && !contract && (
+          {!isHearts && phase === 'BIDDING' && !contract && (
             <div
               id="hud-contract"
               className="px-2.5 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] sm:text-[11px] font-black text-white shadow flex items-center gap-1 whitespace-nowrap"
@@ -378,7 +435,7 @@ export default function GameTable({
               <span className="text-amber-300">Bidding</span>
             </div>
           )}
-          {phase !== 'WAITING' && contract?.declarer === 'N' && renderContractPill()}
+          {!isHearts && phase !== 'WAITING' && contract?.declarer === 'N' && renderContractPill()}
         </div>
 
         {phase !== 'WAITING' && (
@@ -452,18 +509,23 @@ export default function GameTable({
                 </span>
               )}
               <VoiceRouteBadge route={getSeatRoute('W')} />
-              {contract?.declarer === 'W' && (
+              {!isHearts && contract?.declarer === 'W' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
                 </span>
               )}
-              {contract?.dummy === 'W' && (
+              {!isHearts && contract?.dummy === 'W' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
                   DUM
                 </span>
               )}
+              {isHearts && phase !== 'WAITING' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-rose-950/90 border border-rose-400/50 text-rose-200 font-black leading-none">
+                  {handPoints?.W || 0}p
+                </span>
+              )}
             </div>
-            {phase !== 'WAITING' && contract?.declarer === 'W' && renderContractPill('vertical-seat-west')}
+            {!isHearts && phase !== 'WAITING' && contract?.declarer === 'W' && renderContractPill('vertical-seat-west')}
           </div>
         </div>
 
@@ -518,6 +580,7 @@ export default function GameTable({
           {phase === 'WAITING' && (
             <WaitingSeatsModal
               seats={seats}
+              gameType={gameType}
               isHost={isHost}
               peerStatusByUid={peerStatusByUid}
               onSwapSeats={onSwapSeats}
@@ -527,7 +590,19 @@ export default function GameTable({
             />
           )}
 
-          {phase === 'BIDDING' && (
+          {isHearts && phase === 'PASSING' && (
+            <HeartsPassPanel
+              passDir={passDir}
+              selectedCards={passSelection}
+              hasSubmitted={passSubmitted}
+              submittedSeats={passSubmittedSeats}
+              seats={seats}
+              isSpectator={isSpectator}
+              onSubmitPass={() => onSubmitPass?.(passSelection)}
+            />
+          )}
+
+          {!isHearts && phase === 'BIDDING' && (
             <BiddingBox
               turn={turn}
               dealer={dealer}
@@ -620,7 +695,17 @@ export default function GameTable({
             </div>
           )}
 
-          {phase === 'SUMMARY' && (
+          {phase === 'SUMMARY' && isHearts && (
+            <HeartsSummaryModal
+              isOpen
+              seats={seats}
+              summary={lastHandSummary}
+              onSwapSeatsPhase={onSummarySwap}
+              onContinue={onNextHand}
+            />
+          )}
+
+          {phase === 'SUMMARY' && !isHearts && (
             <DuplicateScorecardModal
               isOpen
               seats={seats}
@@ -704,18 +789,23 @@ export default function GameTable({
                 </span>
               )}
               <VoiceRouteBadge route={getSeatRoute('E')} />
-              {contract?.declarer === 'E' && (
+              {!isHearts && contract?.declarer === 'E' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
                 </span>
               )}
-              {contract?.dummy === 'E' && (
+              {!isHearts && contract?.dummy === 'E' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-emerald-600 text-white font-extrabold leading-none">
                   DUM
                 </span>
               )}
+              {isHearts && phase !== 'WAITING' && (
+                <span className="text-[8px] px-0.5 py-1 rounded bg-rose-950/90 border border-rose-400/50 text-rose-200 font-black leading-none">
+                  {handPoints?.E || 0}p
+                </span>
+              )}
             </div>
-            {phase !== 'WAITING' && contract?.declarer === 'E' && renderContractPill('vertical-seat-east')}
+            {!isHearts && phase !== 'WAITING' && contract?.declarer === 'E' && renderContractPill('vertical-seat-east')}
           </div>
         </div>
       </div>
@@ -723,9 +813,21 @@ export default function GameTable({
       {/* SOUTH HAND + TRICKS COUNTER (Bottom; stats above card stack with top clearance under side stacks) */}
       <div className="flex flex-col items-center z-20 w-full flex-shrink-0 pt-0.5 px-1">
         <div className="w-full grid grid-cols-3 items-end px-1 sm:px-3 mt-2.5 sm:mt-0.5 mb-1">
-          {/* Left: Tricks Them / Us with exact Bridge win targets (matches reference image) */}
+          {/* Left: Tricks (Bridge) or My Points (Bray/Hearts) */}
           <div className="justify-self-start">
-            {phase !== 'WAITING' && (
+            {phase !== 'WAITING' && isHearts ? (
+              <div className="flex flex-col items-center w-[94px] sm:w-[116px]">
+                <span className="text-[10px] sm:text-xs font-extrabold text-white drop-shadow mb-0.5">Score</span>
+                <div className="w-full rounded-full bg-gradient-to-b from-rose-500 to-rose-700 border border-rose-300/70 px-2 py-0.5 flex items-center justify-between text-[10px] sm:text-[11px] font-black text-white shadow">
+                  <span>Hand</span>
+                  <span>+{handPoints?.S || 0}</span>
+                </div>
+                <div className="w-full mt-0.5 rounded-full bg-gradient-to-b from-amber-400 to-orange-600 border border-amber-200/80 px-2 py-0.5 flex items-center justify-between text-[10px] sm:text-[11px] font-black text-white shadow">
+                  <span>Total</span>
+                  <span>{scores?.S ?? 0}</span>
+                </div>
+              </div>
+            ) : phase !== 'WAITING' ? (
               <div className="flex flex-col items-center w-[92px] sm:w-[116px]">
                 <span className="text-[10px] sm:text-xs font-extrabold text-white drop-shadow mb-0.5">Tricks</span>
                 <div className="w-full rounded-full bg-gradient-to-b from-blue-500 to-blue-700 border border-blue-300/70 px-2 py-0.5 flex items-center justify-between text-[10px] sm:text-[11px] font-black text-white shadow">
@@ -737,12 +839,12 @@ export default function GameTable({
                   <span id="hud-ns-tricks">{nsTarget !== null ? `${nsWon}/${nsTarget}` : nsWon}</span>
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Center: Contract (if S is declarer) + South Seat Badge */}
           <div className="justify-self-center flex flex-col items-center gap-1">
-            {phase !== 'WAITING' && contract?.declarer === 'S' && renderContractPill()}
+            {!isHearts && phase !== 'WAITING' && contract?.declarer === 'S' && renderContractPill()}
             <div
               id="seat-badge-S"
               className={`flex items-center gap-1.5 bg-black/75 border rounded-full px-3 py-0.5 shadow transition ${
@@ -763,12 +865,12 @@ export default function GameTable({
                   🔇
                 </span>
               )}
-              {contract?.declarer === 'S' && (
+              {!isHearts && contract?.declarer === 'S' && (
                 <span id="seat-role-S" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                   DECL
                 </span>
               )}
-              {contract?.dummy === 'S' && (
+              {!isHearts && contract?.dummy === 'S' && (
                 <span id="seat-role-S" className="text-[9px] px-1 rounded bg-emerald-600 text-white font-extrabold">
                   DUMMY
                 </span>
@@ -776,9 +878,21 @@ export default function GameTable({
             </div>
           </div>
 
-          {/* Right: Vulnerability & Dealer stacked cleanly in free bottom-right space */}
+          {/* Right: Vulnerability & Dealer (Bridge) or Hearts Broken & Trick (Bray) */}
           <div className="justify-self-end">
-            {phase !== 'WAITING' && (
+            {phase !== 'WAITING' && isHearts ? (
+              <div className="flex flex-col items-end gap-0.5">
+                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
+                  ♥:{' '}
+                  <strong className={heartsBroken ? 'text-rose-400' : 'text-emerald-300'}>
+                    {heartsBroken ? 'Broken' : 'Safe'}
+                  </strong>
+                </div>
+                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
+                  Trick: <strong className="text-amber-300">{Math.min(13, totalHeartsTricks + 1)}/13</strong>
+                </div>
+              </div>
+            ) : phase !== 'WAITING' ? (
               <div className="flex flex-col items-end gap-0.5">
                 <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
                   Vuln: <strong id="hud-vuln" className="text-rose-300">{vulnerability || 'None'}</strong>
@@ -787,7 +901,7 @@ export default function GameTable({
                   Dealer: <strong id="hud-dealer" className="text-amber-300">{dealer || 'N'}</strong>
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
         {phase !== 'WAITING' && (

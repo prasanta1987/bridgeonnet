@@ -16,6 +16,13 @@ import {
   SUITS_SORT,
   visualToCanonical
 } from '../src/engine/bridgeEngine.js';
+import {
+  calculateHeartsHandResult,
+  cardPenaltyPoints,
+  determineHeartsTrickWinner,
+  isHeartsCardPlayable,
+  resolveHeartsPass
+} from '../src/engine/heartsEngine.js';
 
 assert.equal(normalizeRoomCode('482910'), '482910');
 assert.equal(normalizeRoomCode('482-910'), '482910');
@@ -128,7 +135,54 @@ assert.equal(s3.points, 500);
 assert.deepEqual(s3.breakdown.undertricks, [0, 500]);
 assert.deepEqual(s3.breakdown.boardScore, [0, 500]);
 
-// 6. Validate sw.js syntax & manifest JSON
+// 6. Bray (Hearts) rules & Shoot the Moon scoring
+assert.equal(cardPenaltyPoints({ suit: 'H', rank: '2' }), 1);
+assert.equal(cardPenaltyPoints({ suit: 'S', rank: 'Q' }), 13);
+assert.equal(cardPenaltyPoints({ suit: 'S', rank: 'A' }), 0);
+
+const testHand = [
+  { suit: 'C', rank: '2' },
+  { suit: 'C', rank: 'K' },
+  { suit: 'H', rank: 'A' },
+  { suit: 'S', rank: 'Q' }
+];
+assert.equal(isHeartsCardPlayable({ suit: 'C', rank: '2' }, testHand, [], 0, false), true);
+assert.equal(isHeartsCardPlayable({ suit: 'C', rank: 'K' }, testHand, [], 0, false), false);
+assert.equal(isHeartsCardPlayable({ suit: 'H', rank: 'A' }, testHand, [], 1, false), false);
+assert.equal(isHeartsCardPlayable({ suit: 'H', rank: 'A' }, testHand, [], 1, true), true);
+
+assert.equal(
+  determineHeartsTrickWinner([
+    { seat: 'W', card: { suit: 'C', rank: '10' } },
+    { seat: 'N', card: { suit: 'H', rank: 'A' } },
+    { seat: 'E', card: { suit: 'C', rank: 'K' } },
+    { seat: 'S', card: { suit: 'C', rank: '2' } }
+  ]),
+  'E'
+);
+
+const passRes = resolveHeartsPass(
+  {
+    N: hands.N,
+    E: hands.E,
+    S: hands.S,
+    W: hands.W
+  },
+  {
+    N: hands.N.slice(0, 3),
+    E: hands.E.slice(0, 3),
+    S: hands.S.slice(0, 3),
+    W: hands.W.slice(0, 3)
+  },
+  'LEFT'
+);
+for (const s of SEATS) assert.equal(passRes[s].length, 13);
+
+const moonRes = calculateHeartsHandResult({ N: 26, E: 0, S: 0, W: 0 }, { N: 10, E: 5, S: 2, W: 8 }, {});
+assert.equal(moonRes.shotMoonBy, 'N');
+assert.deepEqual(moonRes.deltaBySeat, { N: 0, E: 26, S: 26, W: 26 });
+
+// 7. Validate sw.js syntax & manifest JSON
 const swCode = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 new vm.Script(swCode, { filename: 'sw.js' });
 const manifest = JSON.parse(fs.readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));

@@ -97,6 +97,16 @@ export function appendLog(logs, entry) {
   return arr.slice(-50);
 }
 
+export function sortHand(cards) {
+  return normArr(cards)
+    .slice()
+    .sort((a, b) => {
+      const suitDiff = SUITS_SORT.indexOf(a.suit) - SUITS_SORT.indexOf(b.suit);
+      if (suitDiff !== 0) return suitDiff;
+      return rankValue(b.rank) - rankValue(a.rank);
+    });
+}
+
 export function createSortedHands() {
   const deck = [];
   for (const suit of SUITS_SORT) {
@@ -113,11 +123,7 @@ export function createSortedHands() {
     hands[SEATS[i % 4]].push(deck[i]);
   }
   for (const seat of SEATS) {
-    hands[seat].sort((a, b) => {
-      const suitDiff = SUITS_SORT.indexOf(a.suit) - SUITS_SORT.indexOf(b.suit);
-      if (suitDiff !== 0) return suitDiff;
-      return rankValue(b.rank) - rankValue(a.rank);
-    });
+    hands[seat] = sortHand(hands[seat]);
   }
   return hands;
 }

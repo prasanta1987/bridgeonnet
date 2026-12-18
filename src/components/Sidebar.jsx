@@ -2,7 +2,16 @@ import React, { useEffect, useRef } from 'react';
 import { formatPairNames, SEAT_NAMES, SEATS } from '../engine/bridgeEngine';
 import VoiceRouteBadge from './VoiceRouteBadge';
 
-export default function Sidebar({ visible, onClose, scores, seats, peerRouteByUid = {}, logs }) {
+export default function Sidebar({
+  visible,
+  onClose,
+  gameType = 'BRIDGE',
+  scores,
+  seats,
+  peerRouteByUid = {},
+  logs,
+  onLeaveMatch
+}) {
   const logContainerRef = useRef(null);
 
   useEffect(() => {
@@ -28,26 +37,44 @@ export default function Sidebar({ visible, onClose, scores, seats, peerRouteByUi
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-center mb-3">
-          <div className="bg-black/45 border border-emerald-500/35 rounded-xl p-2 min-w-0">
-            <div className="text-[10px] text-emerald-300 font-bold">North – South</div>
-            <div className="text-[10px] text-stone-300 font-semibold truncate">
-              {formatPairNames(seats?.N, seats?.S)}
+        {gameType === 'HEARTS' ? (
+          <div className="grid grid-cols-2 gap-1.5 text-center mb-3">
+            {SEATS.map((s) => {
+              const info = seats?.[s];
+              const rawName = info?.name || SEAT_NAMES[s];
+              const name = info?.isBot ? rawName.replace(/\s*\(Bot\)$/i, '') : rawName;
+              return (
+                <div key={s} className="bg-black/45 border border-rose-400/35 rounded-xl p-1.5 min-w-0">
+                  <div className="text-[10px] text-rose-300 font-bold truncate">
+                    {SEAT_NAMES[s]} · {name}
+                  </div>
+                  <div className="text-base font-black text-white">{scores?.[s] ?? 0} pts</div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 text-center mb-3">
+            <div className="bg-black/45 border border-emerald-500/35 rounded-xl p-2 min-w-0">
+              <div className="text-[10px] text-emerald-300 font-bold">North – South</div>
+              <div className="text-[10px] text-stone-300 font-semibold truncate">
+                {formatPairNames(seats?.N, seats?.S)}
+              </div>
+              <div id="side-score-ns" className="text-lg font-black text-white">
+                {scores?.NS ?? 0}
+              </div>
             </div>
-            <div id="side-score-ns" className="text-lg font-black text-white">
-              {scores?.NS ?? 0}
+            <div className="bg-black/45 border border-amber-500/35 rounded-xl p-2 min-w-0">
+              <div className="text-[10px] text-amber-300 font-bold">East – West</div>
+              <div className="text-[10px] text-stone-300 font-semibold truncate">
+                {formatPairNames(seats?.E, seats?.W)}
+              </div>
+              <div id="side-score-ew" className="text-lg font-black text-white">
+                {scores?.EW ?? 0}
+              </div>
             </div>
           </div>
-          <div className="bg-black/45 border border-amber-500/35 rounded-xl p-2 min-w-0">
-            <div className="text-[10px] text-amber-300 font-bold">East – West</div>
-            <div className="text-[10px] text-stone-300 font-semibold truncate">
-              {formatPairNames(seats?.E, seats?.W)}
-            </div>
-            <div id="side-score-ew" className="text-lg font-black text-white">
-              {scores?.EW ?? 0}
-            </div>
-          </div>
-        </div>
+        )}
 
         <div className="mb-3">
           <div className="text-[10px] font-black uppercase text-emerald-300 mb-1">Table Voice Channels</div>
@@ -97,6 +124,17 @@ export default function Sidebar({ visible, onClose, scores, seats, peerRouteByUi
             ))}
           </div>
         </div>
+
+        {onLeaveMatch && (
+          <button
+            id="btn-sidebar-leave-match"
+            type="button"
+            onClick={onLeaveMatch}
+            className="mt-3 w-full py-2.5 rounded-xl bg-gradient-to-b from-rose-600 to-rose-800 hover:from-rose-500 hover:to-rose-700 border border-rose-300/70 text-white text-xs font-black uppercase tracking-wide shadow-md active:scale-95 transition flex-shrink-0"
+          >
+            Leave Match
+          </button>
+        )}
       </div>
     </div>
   );

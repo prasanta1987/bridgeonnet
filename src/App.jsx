@@ -7,6 +7,39 @@ import { useWakeLock } from './hooks/useWakeLock';
 import { useWebRTCVoice } from './hooks/useWebRTCVoice';
 import { registerServiceWorker } from './pwa/registerSW';
 
+/** Compact top-bar exit button shown when playing with bots. */
+function LeaveMatchButton({ onClick, compactLabel = false }) {
+  return (
+    <button
+      id="btn-leave-match"
+      type="button"
+      onClick={onClick}
+      title="Leave Match & Return to Lobby"
+      aria-label="Leave Match"
+      className={`${
+        compactLabel ? 'h-7 sm:h-8 px-1.5 sm:px-2.5' : 'px-2.5 sm:px-3 py-1'
+      } rounded-full bg-gradient-to-b from-rose-600 to-rose-800 hover:from-rose-500 hover:to-rose-700 border border-rose-300/70 text-white font-black text-[10px] sm:text-[11px] tracking-wide flex items-center justify-center gap-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0`}
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="w-3.5 h-3.5 flex-shrink-0"
+        aria-hidden="true"
+      >
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" y1="12" x2="9" y2="12" />
+      </svg>
+      <span className={compactLabel ? 'hidden sm:inline' : undefined}>Leave Match</span>
+    </button>
+  );
+}
+
 export default function App() {
   const [toasts, setToasts] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -28,6 +61,8 @@ export default function App() {
     roomId,
     view,
     viewState,
+    selectedGame,
+    setSelectedGame,
     roomError,
     clearRoomError,
     playerName,
@@ -46,6 +81,7 @@ export default function App() {
     leaveRoom,
     handleLocalBid,
     handleLocalPlayCard,
+    submitHeartsPass,
     getHint
   } = useBridgeRoom(showToast);
 
@@ -195,6 +231,14 @@ export default function App() {
     };
   }, [view, roomId]);
 
+  const isPlayingWithBots =
+    view === 'GAME' && (isSolo || Object.values(viewState?.seats || {}).some((s) => Boolean(s?.isBot)));
+
+  const handleRequestLeave = () => {
+    setDrawerOpen(false);
+    setLeaveConfirmOpen(true);
+  };
+
   const handleConfirmLeave = async () => {
     setLeaveConfirmOpen(false);
     await leaveVoice();
@@ -237,7 +281,9 @@ export default function App() {
         <div className="flex items-center gap-1 min-w-0">
           {view === 'GAME' && isSolo ? (
             <div className="flex items-center gap-1.5 bg-amber-100 text-slate-950 border-2 border-amber-600 rounded-lg px-2 py-1 shadow-md whitespace-nowrap flex-shrink-0">
-              <span className="text-[10px] sm:text-xs font-black tracking-wide">SOLO · VS BOTS</span>
+              <span className="text-[10px] sm:text-xs font-black tracking-wide">
+                {viewState?.gameType === 'HEARTS' ? 'SOLO ♥ BRAY' : 'SOLO · VS BOTS'}
+              </span>
             </div>
           ) : view === 'GAME' ? (
             <>
@@ -247,7 +293,9 @@ export default function App() {
                 title="Copy Invite Link"
                 className="flex items-center gap-1 bg-amber-100 hover:bg-white text-slate-900 border-2 border-amber-600 rounded-lg px-1.5 sm:px-2 py-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
               >
-                <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden sm:inline">ROOM</span>
+                <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden sm:inline">
+                  {viewState?.gameType === 'HEARTS' ? 'BRAY' : 'ROOM'}
+                </span>
                 <span id="header-room-code" className="font-mono text-[11px] sm:text-xs font-black text-slate-950 whitespace-nowrap">
                   {viewState?.roomCode || '------'}
                 </span>
@@ -286,8 +334,10 @@ export default function App() {
           )}
         </div>
 
-        {/* Center: Single Tap-to-Toggle Mic Pill (only in multiplayer rooms) */}
-        {view === 'GAME' && !isSolo && (
+        {/* Center: Leave Match pill in Solo mode, or Tap-to-Toggle Mic Pill in multiplayer rooms */}
+        {view === 'GAME' && isSolo ? (
+          <LeaveMatchButton onClick={handleRequestLeave} />
+        ) : view === 'GAME' && !isSolo ? (
           <button
             id="btn-toggle-mute"
             type="button"
@@ -324,11 +374,14 @@ export default function App() {
             />
             <span className="relative z-10">{isMuted ? 'MUTED' : 'LIVE'}</span>
           </button>
-        )}
+        ) : null}
 
-        {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer) */}
+        {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer + Leave Match when playing with bots in a room) */}
         {view === 'GAME' && (
           <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
+            {!isSolo && isPlayingWithBots && (
+              <LeaveMatchButton onClick={handleRequestLeave} compactLabel />
+            )}
             <button
               id="btn-header-seats"
               onClick={handleHeaderSeats}
@@ -363,6 +416,8 @@ export default function App() {
           onPlayerNameChange={setPlayerName}
           roomCodeInput={roomCodeInput}
           onRoomCodeChange={setRoomCodeInput}
+          selectedGame={selectedGame}
+          onSelectGame={setSelectedGame}
           roomError={roomError}
           onDismissError={clearRoomError}
           onCreateRoom={createRoom}
@@ -386,14 +441,17 @@ export default function App() {
             onSummarySwap={setPhaseWaiting}
             onBid={handleLocalBid}
             onPlayCard={handleLocalPlayCard}
+            onSubmitPass={submitHeartsPass}
           />
           <Sidebar
             visible={drawerOpen}
             onClose={() => setDrawerOpen(false)}
+            gameType={viewState.gameType}
             scores={viewState.scores}
             seats={viewState.seats}
             peerRouteByUid={peerRouteByUid}
             logs={viewState.logs}
+            onLeaveMatch={isPlayingWithBots ? handleRequestLeave : null}
           />
         </>
       )}
