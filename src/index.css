@@ -195,7 +195,7 @@ body {
     font-size: 10px;
   }
   #stage-bidding #bidding-history-rows {
-    max-height: 32px;
+    max-height: 64px;
   }
 }
 

@@ -612,6 +612,7 @@ export default function GameTable({
           {phase === 'SUMMARY' && (
             <DuplicateScorecardModal
               isOpen
+              seats={seats}
               headerText={
                 lastHandSummary?.breakdown?.headerText ||
                 lastHandSummary?.headline ||

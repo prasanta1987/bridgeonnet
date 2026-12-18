@@ -472,3 +472,14 @@ export function chooseBotCard(room, seat) {
   const pool = nonTrumps.length > 0 ? nonTrumps : hand;
   return pool.slice().sort((a, b) => rankValue(a.rank) - rankValue(b.rank))[0];
 }
+
+/**
+ * Formats two partner seat objects into a compact display label (e.g. "Aria & UBUNTU").
+ */
+export function formatPairNames(seatA, seatB) {
+  const clean = (info) => {
+    if (!info?.name) return '—';
+    return info.isBot ? info.name.replace(/\s*\(Bot\)$/i, '') : info.name;
+  };
+  return `${clean(seatA)} & ${clean(seatB)}`;
+}

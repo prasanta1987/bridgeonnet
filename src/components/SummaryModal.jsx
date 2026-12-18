@@ -1,7 +1,9 @@
 import React from 'react';
+import { formatPairNames } from '../engine/bridgeEngine';
 
 export default function DuplicateScorecardModal({
   isOpen = true,
+  seats = {},
   headerText = 'Hand Complete',
   score = {
     trickScore: [0, 0],
@@ -17,6 +19,9 @@ export default function DuplicateScorecardModal({
   onContinue
 }) {
   if (!isOpen) return null;
+
+  const nsNames = formatPairNames(seats?.N, seats?.S);
+  const ewNames = formatPairNames(seats?.E, seats?.W);
 
   const rows = [
     ['Trick Score', score.trickScore],
@@ -34,10 +39,20 @@ export default function DuplicateScorecardModal({
           {headerText}
         </div>
 
-        <div className="grid grid-cols-[1fr_64px_64px] gap-x-2 gap-y-1 text-xs items-center tabular-nums">
+        <div className="grid grid-cols-[1fr_82px_82px] sm:grid-cols-[1fr_92px_92px] gap-x-2 gap-y-1 text-xs items-center tabular-nums">
           <div />
-          <div className="text-center font-extrabold text-amber-200 border-b border-white/15 pb-1">NS</div>
-          <div className="text-center font-extrabold text-amber-200 border-b border-white/15 pb-1">EW</div>
+          <div className="text-center border-b border-white/15 pb-1 min-w-0">
+            <div className="font-extrabold text-amber-200 leading-tight">NS</div>
+            <div className="text-[9.5px] font-semibold text-amber-100/80 truncate" title={nsNames}>
+              {nsNames}
+            </div>
+          </div>
+          <div className="text-center border-b border-white/15 pb-1 min-w-0">
+            <div className="font-extrabold text-amber-200 leading-tight">EW</div>
+            <div className="text-[9.5px] font-semibold text-amber-100/80 truncate" title={ewNames}>
+              {ewNames}
+            </div>
+          </div>
 
           {rows.map(([label, [nsVal, ewVal]]) => (
             <React.Fragment key={label}>

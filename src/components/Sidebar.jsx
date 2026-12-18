@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { SEAT_NAMES, SEATS } from '../engine/bridgeEngine';
+import { formatPairNames, SEAT_NAMES, SEATS } from '../engine/bridgeEngine';
 
 export default function Sidebar({ visible, onClose, scores, seats, logs }) {
   const logContainerRef = useRef(null);
@@ -28,14 +28,20 @@ export default function Sidebar({ visible, onClose, scores, seats, logs }) {
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-center mb-3">
-          <div className="bg-black/45 border border-emerald-500/35 rounded-xl p-2">
+          <div className="bg-black/45 border border-emerald-500/35 rounded-xl p-2 min-w-0">
             <div className="text-[10px] text-emerald-300 font-bold">North – South</div>
+            <div className="text-[10px] text-stone-300 font-semibold truncate">
+              {formatPairNames(seats?.N, seats?.S)}
+            </div>
             <div id="side-score-ns" className="text-lg font-black text-white">
               {scores?.NS ?? 0}
             </div>
           </div>
-          <div className="bg-black/45 border border-amber-500/35 rounded-xl p-2">
+          <div className="bg-black/45 border border-amber-500/35 rounded-xl p-2 min-w-0">
             <div className="text-[10px] text-amber-300 font-bold">East – West</div>
+            <div className="text-[10px] text-stone-300 font-semibold truncate">
+              {formatPairNames(seats?.E, seats?.W)}
+            </div>
             <div id="side-score-ew" className="text-lg font-black text-white">
               {scores?.EW ?? 0}
             </div>

@@ -129,69 +129,74 @@ export default function BiddingBox({
 
   return (
     <div id="stage-bidding" className="mx-auto flex flex-col">
-      {/* Top Multi-Round Auction History (West | North | East | South + "You" Gold Arrow) */}
-      <div className="wood-panel rounded-xl px-2 py-1 relative">
-        {myTurn && (
-          <div
-            id="bidding-you-badge"
-            className="hidden sm:flex md:hidden lg:flex absolute -top-5 right-[8%] flex-col items-center leading-none"
-          >
-            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black shadow">You</span>
-            <span className="text-amber-400 text-[10px] -mt-0.5">▼</span>
-          </div>
-        )}
-
-        {/* Column Headers: Seat Direction + Player Name */}
-        <div className="grid grid-cols-4 text-center items-center border-b border-white/15 pb-0.5 gap-0.5">
-          {AUCTION_COLS.map((seat) => {
-            const playerName = seats?.[seat]?.name || 'Empty';
-            const isTurn = turn === seat;
-            return (
-              <div
-                key={seat}
-                className={`min-w-0 flex flex-col items-center leading-[1.1] ${
-                  isTurn ? 'text-amber-300' : 'text-stone-300'
-                }`}
-              >
-                <span className="text-[9px] font-bold uppercase tracking-wide opacity-80">
-                  {AUCTION_LABELS[seat]}
-                </span>
-                <span
-                  className={`w-full truncate px-0.5 text-[10px] font-extrabold ${
-                    isTurn ? 'text-amber-200' : 'text-white/95'
-                  }`}
-                  title={playerName}
-                >
-                  {playerName}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Scrollable Bid Rounds */}
-        <div
-          ref={roundsScrollRef}
-          id="bidding-history-rows"
-          className="max-h-[38px] sm:max-h-[46px] lg:max-h-[42px] overflow-y-auto pt-0.5 space-y-0.5"
-        >
-          {auctionRows.rows.map((row, rIdx) => (
-            <div key={rIdx} className="grid grid-cols-4 text-center items-center text-[11px] sm:text-xs font-black">
-              {row.map((val, cIdx) => {
-                const isBeforeDealer = rIdx === 0 && cIdx < auctionRows.startCol;
-                const isActiveCell = rIdx === auctionRows.activeRow && cIdx === auctionRows.activeCol;
-                return (
-                  <div key={cIdx} className="leading-tight py-0.2">
-                    {isBeforeDealer ? (
-                      <span className="text-stone-600">·</span>
-                    ) : (
-                      renderFormattedBid(val, isActiveCell)
-                    )}
-                  </div>
-                );
-              })}
+      {/* Top Multi-Round Auction History (anchored at bottom so extra rounds grow UPWARDS without pushing grid down) */}
+      <div className="relative h-[52px] sm:h-[56px] flex-shrink-0">
+        <div className="wood-panel rounded-xl px-2 py-1 absolute bottom-0 inset-x-0 z-30 shadow-xl">
+          {myTurn && (
+            <div
+              id="bidding-you-badge"
+              className="hidden sm:flex md:hidden lg:flex absolute -top-5 right-[8%] flex-col items-center leading-none"
+            >
+              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black shadow">You</span>
+              <span className="text-amber-400 text-[10px] -mt-0.5">▼</span>
             </div>
-          ))}
+          )}
+
+          {/* Column Headers: Seat Direction + Player Name */}
+          <div className="grid grid-cols-4 text-center items-center border-b border-white/25 pb-0.5 gap-0.5">
+            {AUCTION_COLS.map((seat) => {
+              const playerName = seats?.[seat]?.name || 'Empty';
+              const isTurn = turn === seat;
+              return (
+                <div
+                  key={seat}
+                  className={`min-w-0 flex flex-col items-center leading-[1.1] ${
+                    isTurn ? 'text-amber-300' : 'text-stone-300'
+                  }`}
+                >
+                  <span className="text-[9px] font-bold uppercase tracking-wide opacity-80">
+                    {AUCTION_LABELS[seat]}
+                  </span>
+                  <span
+                    className={`w-full truncate px-0.5 text-[10px] font-extrabold ${
+                      isTurn ? 'text-amber-200' : 'text-white/95'
+                    }`}
+                    title={playerName}
+                  >
+                    {playerName}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Scrollable Bid Rounds (grows upward cleanly up to 4-5 rounds before scrolling) */}
+          <div
+            ref={roundsScrollRef}
+            id="bidding-history-rows"
+            className="max-h-[80px] sm:max-h-[96px] overflow-y-auto pt-0.5"
+          >
+            {auctionRows.rows.map((row, rIdx) => (
+              <React.Fragment key={rIdx}>
+                {rIdx > 0 && <div className="w-[82%] mx-auto h-px bg-white/10" />}
+                <div className="grid grid-cols-4 text-center items-center text-[11px] sm:text-xs font-black py-0.5">
+                  {row.map((val, cIdx) => {
+                    const isBeforeDealer = rIdx === 0 && cIdx < auctionRows.startCol;
+                    const isActiveCell = rIdx === auctionRows.activeRow && cIdx === auctionRows.activeCol;
+                    return (
+                      <div key={cIdx} className="leading-tight py-0.2">
+                        {isBeforeDealer ? (
+                          <span className="text-stone-600">·</span>
+                        ) : (
+                          renderFormattedBid(val, isActiveCell)
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </React.Fragment>
+            ))}
+          </div>
         </div>
       </div>
 
