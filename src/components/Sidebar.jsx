@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { formatPairNames, SEAT_NAMES, SEATS } from '../engine/bridgeEngine';
+import VoiceRouteBadge from './VoiceRouteBadge';
 
-export default function Sidebar({ visible, onClose, scores, seats, logs }) {
+export default function Sidebar({ visible, onClose, scores, seats, peerRouteByUid = {}, logs }) {
   const logContainerRef = useRef(null);
 
   useEffect(() => {
@@ -76,7 +77,10 @@ export default function Sidebar({ visible, onClose, scores, seats, logs }) {
                   <span className="font-bold text-stone-200 truncate">
                     {SEAT_NAMES[s]}: {info.name}
                   </span>
-                  <span className={`text-[10px] font-black ${statusColor}`}>{statusLabel}</span>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {!info.isBot && info.uid && <VoiceRouteBadge route={peerRouteByUid?.[info.uid]} showLabel />}
+                    <span className={`text-[10px] font-black ${statusColor}`}>{statusLabel}</span>
+                  </div>
                 </div>
               );
             })}

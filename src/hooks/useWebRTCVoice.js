@@ -67,12 +67,51 @@ export function buildIceServers() {
 
 export const ICE_SERVERS = buildIceServers();
 
+async function detectPeerRouteType(pc) {
+  if (!pc || typeof pc.getStats !== 'function') return null;
+  try {
+    const stats = await pc.getStats();
+    let selectedPair = null;
+
+    stats.forEach((report) => {
+      if (report.type === 'transport' && report.selectedCandidatePairId) {
+        selectedPair = stats.get(report.selectedCandidatePairId) || null;
+      }
+    });
+
+    if (!selectedPair) {
+      stats.forEach((report) => {
+        if (
+          report.type === 'candidate-pair' &&
+          (report.nominated || report.selected) &&
+          report.state === 'succeeded'
+        ) {
+          selectedPair = report;
+        }
+      });
+    }
+
+    if (!selectedPair) return null;
+    const localCand = stats.get(selectedPair.localCandidateId);
+    const remoteCand = stats.get(selectedPair.remoteCandidateId);
+    const types = [localCand?.candidateType, remoteCand?.candidateType].filter(Boolean);
+
+    if (types.includes('relay')) return 'TURN';
+    if (types.includes('srflx') || types.includes('prflx')) return 'STUN';
+    if (types.includes('host')) return 'LAN';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const [voiceJoined, setVoiceJoined] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'granted' | 'denied'
   const [speakingByUid, setSpeakingByUid] = useState({});
   const [peerStatusByUid, setPeerStatusByUid] = useState({});
+  const [peerRouteByUid, setPeerRouteByUid] = useState({});
 
   const voiceJoinedRef = useRef(false);
   const isMutedRef = useRef(true);
@@ -107,6 +146,20 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       }
       if (prev[uid] === status) return prev;
       return { ...prev, [uid]: status };
+    });
+  }, []);
+
+  const setPeerRoute = useCallback((uid, routeType) => {
+    if (!uid) return;
+    setPeerRouteByUid((prev) => {
+      if (routeType == null) {
+        if (!(uid in prev)) return prev;
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      }
+      if (prev[uid] === routeType) return prev;
+      return { ...prev, [uid]: routeType };
     });
   }, []);
 
@@ -200,7 +253,10 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       }
       const entry = peerConnectionsRef.current[peerUid];
       if (!entry) {
-        if (nextStatus === null) setPeerConnStatus(peerUid, null);
+        if (nextStatus === null) {
+          setPeerConnStatus(peerUid, null);
+          setPeerRoute(peerUid, null);
+        }
         return;
       }
       clearTimeout(entry.iceRestartTimer);
@@ -217,8 +273,9 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       delete peerConnectionsRef.current[peerUid];
       setSpeakingState(peerUid, false);
       setPeerConnStatus(peerUid, nextStatus);
+      setPeerRoute(peerUid, null);
     },
-    [setPeerConnStatus, setSpeakingState]
+    [setPeerConnStatus, setPeerRoute, setSpeakingState]
   );
 
   const syncLocalTrackOnPeer = useCallback(async (entry) => {
@@ -350,6 +407,11 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           entry.iceRestartTimer = null;
           retryCountsRef.current[peerUid] = 0;
           setPeerConnStatus(peerUid, 'connected');
+          detectPeerRouteType(pc).then((routeType) => {
+            if (peerConnectionsRef.current[peerUid] === entry && routeType) {
+              setPeerRoute(peerUid, routeType);
+            }
+          });
           return;
         }
 
@@ -390,7 +452,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
       return entry;
     },
-    [attachAnalyser, closePeer, myUid, schedulePeerRetry, sendOfferToPeer, sendSignal, setPeerConnStatus]
+    [attachAnalyser, closePeer, myUid, schedulePeerRetry, sendOfferToPeer, sendSignal, setPeerConnStatus, setPeerRoute]
   );
 
   createPeerConnectionRef.current = createPeerConnection;
@@ -573,6 +635,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     localAnalyserRef.current = null;
     setSpeakingByUid({});
     setPeerStatusByUid({});
+    setPeerRouteByUid({});
 
     if (localVoiceDbRef.current) {
       remove(localVoiceDbRef.current).catch(() => {});
@@ -669,15 +732,25 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
         startVuLoop();
 
+        let statsTick = 0;
         speakingTimerRef.current = setInterval(() => {
           if (!voiceJoinedRef.current) return;
           const localVol = isMutedRef.current ? 0 : readVolume(localAnalyserRef.current);
           setSpeakingState(myUid, localVol > 14);
 
+          statsTick = (statsTick + 1) % 15;
           Object.entries(peerConnectionsRef.current).forEach(([peerUid, entry]) => {
             const peerMuted = Boolean(voiceStatesRef.current?.[peerUid]?.muted);
             const vol = peerMuted ? 0 : readVolume(entry.analyser);
             setSpeakingState(peerUid, vol > 14);
+
+            if (statsTick === 0 && (entry.pc.connectionState === 'connected' || entry.pc.iceConnectionState === 'connected' || entry.pc.iceConnectionState === 'completed')) {
+              detectPeerRouteType(entry.pc).then((routeType) => {
+                if (peerConnectionsRef.current[peerUid] === entry && routeType) {
+                  setPeerRoute(peerUid, routeType);
+                }
+              });
+            }
           });
         }, 140);
       };
@@ -695,6 +768,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       onToast,
       requestLocalMic,
       roomId,
+      setPeerRoute,
       setSpeakingState,
       startVuLoop
     ]
@@ -783,6 +857,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     micPermission,
     speakingByUid,
     peerStatusByUid,
+    peerRouteByUid,
     toggleMic,
     leaveVoice
   };

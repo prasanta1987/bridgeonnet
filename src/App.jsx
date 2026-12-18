@@ -56,6 +56,7 @@ export default function App() {
     micPermission,
     speakingByUid,
     peerStatusByUid,
+    peerRouteByUid,
     toggleMic,
     leaveVoice
   } = useWebRTCVoice({
@@ -374,6 +375,7 @@ export default function App() {
             viewState={viewState}
             speakingByUid={speakingByUid}
             peerStatusByUid={peerStatusByUid}
+            peerRouteByUid={peerRouteByUid}
             isMuted={isMuted}
             onSwapSeats={swapSeats}
             onFillBots={fillWithBots}
@@ -390,6 +392,7 @@ export default function App() {
             onClose={() => setDrawerOpen(false)}
             scores={viewState.scores}
             seats={viewState.seats}
+            peerRouteByUid={peerRouteByUid}
             logs={viewState.logs}
           />
         </>

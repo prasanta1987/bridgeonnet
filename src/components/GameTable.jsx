@@ -3,12 +3,14 @@ import { SUIT_SYMBOLS } from '../engine/bridgeEngine';
 import BiddingBox from './BiddingBox';
 import PlayingCard from './PlayingCard';
 import DuplicateScorecardModal from './SummaryModal';
+import VoiceRouteBadge from './VoiceRouteBadge';
 import WaitingSeatsModal from './WaitingSeatsModal';
 
 export default function GameTable({
   viewState,
   speakingByUid,
   peerStatusByUid,
+  peerRouteByUid = {},
   isMuted,
   onSwapSeats,
   onFillBots,
@@ -100,6 +102,13 @@ export default function GameTable({
     if (!info || info.isBot || !info.uid) return false;
     if (seat === 'S' && !isSpectator) return Boolean(isMuted);
     return info.voice === 'muted';
+  };
+
+  const getSeatRoute = (seat) => {
+    const info = seats?.[seat];
+    if (!info || info.isBot || !info.uid) return null;
+    if (seat === 'S' && !isSpectator) return null;
+    return peerRouteByUid?.[info.uid] || null;
   };
 
   const recoverySeats =
@@ -347,6 +356,7 @@ export default function GameTable({
                 🔇
               </span>
             )}
+            <VoiceRouteBadge route={getSeatRoute('N')} />
             {contract?.declarer === 'N' && (
               <span id="seat-role-N" className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black">
                 DECL
@@ -441,6 +451,7 @@ export default function GameTable({
                   🔇
                 </span>
               )}
+              <VoiceRouteBadge route={getSeatRoute('W')} />
               {contract?.declarer === 'W' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
@@ -692,6 +703,7 @@ export default function GameTable({
                   🔇
                 </span>
               )}
+              <VoiceRouteBadge route={getSeatRoute('E')} />
               {contract?.declarer === 'E' && (
                 <span className="text-[8px] px-0.5 py-1 rounded bg-amber-400 text-slate-950 font-black leading-none">
                   DECL
