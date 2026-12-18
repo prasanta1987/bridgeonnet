@@ -103,6 +103,13 @@ body {
   cursor: pointer;
 }
 
+/* Hearts 3-card passing selection: highlight without scaling or overriding z-index so adjacent cards stay easy to tap */
+.classic-card.pass-selected {
+  transform: translateY(-7px);
+  box-shadow: -2px 5px 10px rgba(0, 0, 0, 0.52), 0 0 0 2.5px #facc15;
+  border-color: #facc15;
+}
+
 /* North Dummy playable cards pop downward away from the top navbar */
 #hand-container-N .classic-card.playable {
   transform: translateY(8px) scale(1.07);

@@ -316,7 +316,8 @@ export default function GameTable({
           key={key}
           card={card}
           faceUp={faceUp}
-          playable={ok}
+          playable={!isPassSelecting && ok}
+          selected={isPassSelecting && ok}
           allowSelect={isPassSelecting}
           expanded={hasSplit && ok}
           shrunk={hasSplit && !ok}
@@ -326,8 +327,7 @@ export default function GameTable({
           onClick={canPlay ? (c) => handleCardPress(seat, c) : undefined}
           style={{
             marginLeft: marginLeftVal,
-            zIndex: idx + 1,
-            transform: isPassSelecting && ok ? 'translateY(-12px) scale(1.06)' : undefined
+            zIndex: idx + 1
           }}
         />
       );

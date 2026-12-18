@@ -12,6 +12,7 @@ export default function PlayingCard({
   sideFace = null, // 'W' | 'E' | null — sideways edge-stacked Dummy card
   canClick = false,
   allowSelect = false,
+  selected = false,
   onClick,
   style
 }) {
@@ -42,11 +43,13 @@ export default function PlayingCard({
   const isInteractive = playable || allowSelect;
   const interactiveCls = playable
     ? 'playable'
-    : allowSelect
-      ? 'cursor-pointer hover:-translate-y-1'
-      : canClick
-        ? 'unplayable'
-        : '';
+    : selected
+      ? 'pass-selected cursor-pointer'
+      : allowSelect
+        ? 'cursor-pointer'
+        : canClick
+          ? 'unplayable'
+          : '';
 
   const handleClick = (e) => {
     if (!isInteractive || !onClick) return;
