@@ -2,5 +2,7 @@ node_modules/
 dist/
 .certs/
 .firebase/
+.env
+.env.local
 .fuse_hidden*
 *.log

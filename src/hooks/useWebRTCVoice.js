@@ -12,11 +12,60 @@ import {
 } from 'firebase/database';
 import { db } from '../firebase/client';
 
-// Add TURN credentials here for strict symmetric mobile carrier NATs
-export const ICE_SERVERS = [
+const DEFAULT_STUN_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' }
 ];
+
+const DEFAULT_TURN_SERVER = {
+  urls: [
+    'turn:free.expressturn.com:3478',
+    'turn:free.expressturn.com:3478?transport=tcp'
+  ],
+  username: '000000002112984901',
+  credential: 'PKrO83MhHAbyfZXGuqzqE5eRgok='
+};
+
+/**
+ * Builds WebRTC ICE servers from STUN + TURN defaults, overridable via Vite env variables
+ * (VITE_ICE_SERVERS_JSON or VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL).
+ */
+export function buildIceServers() {
+  const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
+  const servers = [...DEFAULT_STUN_SERVERS];
+
+  if (env.VITE_ICE_SERVERS_JSON) {
+    try {
+      const parsed = JSON.parse(env.VITE_ICE_SERVERS_JSON);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    } catch {
+      // Fall back to default STUN + TURN config
+    }
+  }
+
+  if (env.VITE_TURN_URLS) {
+    const urls = String(env.VITE_TURN_URLS)
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const turnEntry = { urls };
+      if (env.VITE_TURN_USERNAME) turnEntry.username = env.VITE_TURN_USERNAME;
+      if (env.VITE_TURN_CREDENTIAL) turnEntry.credential = env.VITE_TURN_CREDENTIAL;
+      servers.push(turnEntry);
+      return servers;
+    }
+  }
+
+  servers.push(DEFAULT_TURN_SERVER);
+  return servers;
+}
+
+export const ICE_SERVERS = buildIceServers();
 
 export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const [voiceJoined, setVoiceJoined] = useState(false);
@@ -24,6 +73,28 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'granted' | 'denied'
   const [speakingByUid, setSpeakingByUid] = useState({});
   const [peerStatusByUid, setPeerStatusByUid] = useState({});
+
+  const voiceJoinedRef = useRef(false);
+  const isMutedRef = useRef(true);
+  const localSessionIdRef = useRef('');
+  const voiceStatesRef = useRef(voiceStates);
+  voiceStatesRef.current = voiceStates;
+
+  const localStreamRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const localAnalyserRef = useRef(null);
+  const speakingTimerRef = useRef(null);
+  const vuRafRef = useRef(null);
+  const vuBarRef = useRef(null);
+  const voiceStatesUnsubRef = useRef(null);
+  const signalsUnsubRef = useRef(null);
+  const infoConnectedUnsubRef = useRef(null);
+  const localVoiceDbRef = useRef(null);
+  const peerConnectionsRef = useRef({});
+  const retryTimersRef = useRef({});
+  const retryCountsRef = useRef({});
+  const audioPoolRef = useRef(null);
+  const joiningPromiseRef = useRef(null);
 
   const setPeerConnStatus = useCallback((uid, status) => {
     if (!uid) return;
@@ -38,24 +109,6 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       return { ...prev, [uid]: status };
     });
   }, []);
-
-  const voiceJoinedRef = useRef(false);
-  const isMutedRef = useRef(true);
-  const voiceStatesRef = useRef(voiceStates);
-  voiceStatesRef.current = voiceStates;
-
-  const localStreamRef = useRef(null);
-  const audioCtxRef = useRef(null);
-  const localAnalyserRef = useRef(null);
-  const speakingTimerRef = useRef(null);
-  const vuRafRef = useRef(null);
-  const vuBarRef = useRef(null);
-  const voiceStatesUnsubRef = useRef(null);
-  const signalsUnsubRef = useRef(null);
-  const localVoiceDbRef = useRef(null);
-  const peerConnectionsRef = useRef({});
-  const audioPoolRef = useRef(null);
-  const joiningPromiseRef = useRef(null);
 
   const setSpeakingState = useCallback((uid, speaking) => {
     setSpeakingByUid((prev) => {
@@ -119,16 +172,43 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     (toUid, payload) => {
       if (!roomId || !myUid) return;
       const sigRef = push(ref(db, `rooms/${roomId}/webrtcSignals/${toUid}`));
-      set(sigRef, { from: myUid, ...payload }).catch(() => {});
+      set(sigRef, {
+        from: myUid,
+        sessionId: localSessionIdRef.current,
+        ...payload
+      }).catch(() => {});
     },
     [roomId, myUid]
   );
 
+  const unlockRemoteAudio = useCallback(() => {
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+    Object.values(peerConnectionsRef.current).forEach((entry) => {
+      if (entry.audioEl && entry.audioEl.paused) {
+        entry.audioEl.play().catch(() => {});
+      }
+    });
+  }, []);
+
   const closePeer = useCallback(
     (peerUid, nextStatus = null) => {
+      if (retryTimersRef.current[peerUid]) {
+        clearTimeout(retryTimersRef.current[peerUid]);
+        delete retryTimersRef.current[peerUid];
+      }
       const entry = peerConnectionsRef.current[peerUid];
-      if (!entry) return;
+      if (!entry) {
+        if (nextStatus === null) setPeerConnStatus(peerUid, null);
+        return;
+      }
+      clearTimeout(entry.iceRestartTimer);
       try {
+        entry.pc.onconnectionstatechange = null;
+        entry.pc.oniceconnectionstatechange = null;
+        entry.pc.onicecandidate = null;
+        entry.pc.ontrack = null;
         entry.pc.close();
       } catch {
         // ignore close errors
@@ -141,19 +221,95 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     [setPeerConnStatus, setSpeakingState]
   );
 
-  const createPeerConnection = useCallback(
-    (peerUid, isInitiator) => {
-      if (peerConnectionsRef.current[peerUid]) return peerConnectionsRef.current[peerUid];
+  const syncLocalTrackOnPeer = useCallback(async (entry) => {
+    const stream = localStreamRef.current;
+    const track = stream?.getAudioTracks()?.[0];
+    if (!track || !entry?.pc) return;
+    const transceivers = entry.pc.getTransceivers();
+    const audioTx = transceivers.find(
+      (tx) => tx.receiver?.track?.kind === 'audio' || tx.sender?.track?.kind === 'audio'
+    );
+    if (audioTx) {
+      audioTx.direction = 'sendrecv';
+      await audioTx.sender.replaceTrack(track);
+    } else {
+      entry.pc.addTrack(track, stream);
+    }
+  }, []);
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-      const entry = { pc, iceQueue: [], remoteStream: null, audioEl: null, analyser: null };
+  const sendOfferToPeer = useCallback(
+    async (peerUid, entry, { iceRestart = false } = {}) => {
+      if (!entry?.pc || entry.pc.signalingState !== 'stable' || entry.makingOffer) return;
+      try {
+        entry.makingOffer = true;
+        const offer = await entry.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+        if (entry.pc.signalingState !== 'stable') return;
+        await entry.pc.setLocalDescription(offer);
+        sendSignal(peerUid, { type: 'offer', sdp: entry.pc.localDescription.toJSON() });
+      } catch {
+        // ignore transient offer error
+      } finally {
+        entry.makingOffer = false;
+      }
+    },
+    [sendSignal]
+  );
+
+  const createPeerConnectionRef = useRef(null);
+
+  const schedulePeerRetry = useCallback(
+    (peerUid) => {
+      if (!voiceJoinedRef.current || retryTimersRef.current[peerUid]) return;
+      const attempt = retryCountsRef.current[peerUid] || 0;
+      if (attempt >= 3) return;
+      const delays = [2000, 5000, 10000];
+      const delayMs = delays[attempt] || 10000;
+      retryCountsRef.current[peerUid] = attempt + 1;
+
+      retryTimersRef.current[peerUid] = setTimeout(() => {
+        delete retryTimersRef.current[peerUid];
+        if (!voiceJoinedRef.current) return;
+        const peerStillOnline = Boolean(voiceStatesRef.current?.[peerUid]?.connected);
+        if (!peerStillOnline) return;
+        if (myUid < peerUid) {
+          createPeerConnectionRef.current?.(peerUid, true);
+        } else {
+          sendSignal(peerUid, { type: 'renegotiate' });
+        }
+      }, delayMs);
+    },
+    [myUid, sendSignal]
+  );
+
+  const createPeerConnection = useCallback(
+    (peerUid, isInitiator, remoteSessionId = '') => {
+      const existing = peerConnectionsRef.current[peerUid];
+      if (existing) return existing;
+
+      const pc = new RTCPeerConnection({
+        iceServers: ICE_SERVERS,
+        iceCandidatePoolSize: 4
+      });
+      const entry = {
+        pc,
+        sessionId: remoteSessionId,
+        iceQueue: [],
+        remoteStream: null,
+        audioEl: null,
+        analyser: null,
+        makingOffer: false,
+        ignoreOffer: false,
+        isSettingRemoteAnswerPending: false,
+        iceRestartTimer: null,
+        signalQueue: Promise.resolve()
+      };
       peerConnectionsRef.current[peerUid] = entry;
       setPeerConnStatus(peerUid, 'connecting');
 
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => pc.addTrack(track, localStreamRef.current));
       } else if (isInitiator) {
-        // Receive-only fallback when microphone permission is denied/unavailable
+        // Pre-open bidirectional-capable audio m-line in recvonly mode until local mic is requested
         pc.addTransceiver('audio', { direction: 'recvonly' });
       }
 
@@ -180,6 +336,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           entry.audioEl = audioEl;
         } else {
           entry.audioEl.srcObject = stream;
+          if (entry.audioEl.paused) entry.audioEl.play().catch(() => {});
         }
         entry.analyser = attachAnalyser(stream);
       };
@@ -187,22 +344,40 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       const syncConnState = () => {
         const cState = pc.connectionState;
         const iState = pc.iceConnectionState;
-        if (cState === 'failed' || iState === 'failed') {
-          closePeer(peerUid, 'failed');
+
+        if (cState === 'connected' || iState === 'connected' || iState === 'completed') {
+          clearTimeout(entry.iceRestartTimer);
+          entry.iceRestartTimer = null;
+          retryCountsRef.current[peerUid] = 0;
+          setPeerConnStatus(peerUid, 'connected');
           return;
         }
+
+        if (cState === 'failed' || iState === 'failed') {
+          closePeer(peerUid, 'failed');
+          schedulePeerRetry(peerUid);
+          return;
+        }
+
         if (cState === 'closed') {
           closePeer(peerUid, 'closed');
           return;
         }
+
         if (cState === 'disconnected' || iState === 'disconnected') {
           setPeerConnStatus(peerUid, 'disconnected');
+          if (!entry.iceRestartTimer && myUid < peerUid) {
+            entry.iceRestartTimer = setTimeout(() => {
+              entry.iceRestartTimer = null;
+              if (peerConnectionsRef.current[peerUid] === entry && pc.connectionState !== 'connected') {
+                if (typeof pc.restartIce === 'function') pc.restartIce();
+                sendOfferToPeer(peerUid, entry, { iceRestart: true });
+              }
+            }, 3500);
+          }
           return;
         }
-        if (cState === 'connected' || iState === 'connected' || iState === 'completed') {
-          setPeerConnStatus(peerUid, 'connected');
-          return;
-        }
+
         setPeerConnStatus(peerUid, 'connecting');
       };
 
@@ -210,57 +385,104 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       pc.oniceconnectionstatechange = syncConnState;
 
       if (isInitiator) {
-        pc.createOffer()
-          .then((offer) => pc.setLocalDescription(offer))
-          .then(() => {
-            sendSignal(peerUid, { type: 'offer', sdp: pc.localDescription.toJSON() });
-          })
-          .catch(() => {});
+        sendOfferToPeer(peerUid, entry);
       }
 
       return entry;
     },
-    [attachAnalyser, closePeer, sendSignal, setPeerConnStatus]
+    [attachAnalyser, closePeer, myUid, schedulePeerRetry, sendOfferToPeer, sendSignal, setPeerConnStatus]
   );
 
+  createPeerConnectionRef.current = createPeerConnection;
+
   const handleIncomingSignal = useCallback(
-    async (fromUid, sig) => {
+    (fromUid, sig) => {
       if (!voiceJoinedRef.current || !fromUid || fromUid === myUid) return;
-      try {
-        if (sig.type === 'offer') {
-          const entry = peerConnectionsRef.current[fromUid] || createPeerConnection(fromUid, false);
-          await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
-          for (const cand of entry.iceQueue) {
-            await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
-          }
-          entry.iceQueue = [];
-          const answer = await entry.pc.createAnswer();
-          await entry.pc.setLocalDescription(answer);
-          sendSignal(fromUid, { type: 'answer', sdp: entry.pc.localDescription.toJSON() });
-        } else if (sig.type === 'answer') {
-          const entry = peerConnectionsRef.current[fromUid];
-          if (!entry) return;
-          if (entry.pc.signalingState === 'have-local-offer') {
-            await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
-            for (const cand of entry.iceQueue) {
-              await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
-            }
-            entry.iceQueue = [];
-          }
-        } else if (sig.type === 'candidate' && sig.candidate) {
-          const entry = peerConnectionsRef.current[fromUid];
-          if (!entry) return;
-          if (entry.pc.remoteDescription) {
-            await entry.pc.addIceCandidate(new RTCIceCandidate(sig.candidate));
-          } else {
-            entry.iceQueue.push(sig.candidate);
-          }
-        }
-      } catch (err) {
-        console.warn('WebRTC signal error:', err);
+
+      const remoteSessionId = sig.sessionId || voiceStatesRef.current?.[fromUid]?.sessionId || '';
+      let entry = peerConnectionsRef.current[fromUid];
+
+      // If peer reloaded with a brand new sessionId, reset stale RTCPeerConnection cleanly
+      if (entry && remoteSessionId && entry.sessionId && entry.sessionId !== remoteSessionId) {
+        closePeer(fromUid, 'connecting');
+        entry = null;
       }
+
+      if (!entry) {
+        if (sig.type === 'answer') return;
+        entry = createPeerConnection(fromUid, sig.type === 'renegotiate' && myUid < fromUid, remoteSessionId);
+      } else if (remoteSessionId && !entry.sessionId) {
+        entry.sessionId = remoteSessionId;
+      }
+
+      const activeEntry = entry;
+      const polite = myUid > fromUid;
+
+      // Serialize all SDP / ICE operations per peer so signalingState & iceQueue never race
+      activeEntry.signalQueue = activeEntry.signalQueue
+        .then(async () => {
+          if (!voiceJoinedRef.current || peerConnectionsRef.current[fromUid] !== activeEntry) return;
+          const pc = activeEntry.pc;
+
+          if (sig.type === 'renegotiate') {
+            if (myUid < fromUid) {
+              closePeer(fromUid, 'connecting');
+              createPeerConnection(fromUid, true, remoteSessionId);
+            }
+            return;
+          }
+
+          if (sig.type === 'offer') {
+            const readyForOffer =
+              !activeEntry.makingOffer &&
+              (pc.signalingState === 'stable' || activeEntry.isSettingRemoteAnswerPending);
+            const offerCollision = !readyForOffer;
+            activeEntry.ignoreOffer = !polite && offerCollision;
+            if (activeEntry.ignoreOffer) return;
+
+            if (offerCollision && pc.signalingState !== 'stable') {
+              await pc.setLocalDescription({ type: 'rollback' });
+            }
+
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+            for (const cand of activeEntry.iceQueue) {
+              await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+            }
+            activeEntry.iceQueue = [];
+
+            if (localStreamRef.current) {
+              await syncLocalTrackOnPeer(activeEntry);
+            }
+
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            sendSignal(fromUid, { type: 'answer', sdp: pc.localDescription.toJSON() });
+          } else if (sig.type === 'answer') {
+            if (pc.signalingState !== 'have-local-offer') return;
+            activeEntry.isSettingRemoteAnswerPending = true;
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+              for (const cand of activeEntry.iceQueue) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              }
+              activeEntry.iceQueue = [];
+            } finally {
+              activeEntry.isSettingRemoteAnswerPending = false;
+            }
+          } else if (sig.type === 'candidate' && sig.candidate) {
+            if (activeEntry.ignoreOffer) return;
+            if (pc.remoteDescription && pc.remoteDescription.type) {
+              await pc.addIceCandidate(new RTCIceCandidate(sig.candidate)).catch(() => {});
+            } else {
+              activeEntry.iceQueue.push(sig.candidate);
+            }
+          }
+        })
+        .catch((err) => {
+          console.warn('WebRTC signal error:', err);
+        });
     },
-    [closePeer, createPeerConnection, myUid, sendSignal]
+    [closePeer, createPeerConnection, myUid, sendSignal, syncLocalTrackOnPeer]
   );
 
   const requestLocalMic = useCallback(
@@ -279,7 +501,6 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
-        // Initialize local track as muted by default
         stream.getAudioTracks().forEach((t) => {
           t.enabled = !muted;
         });
@@ -308,6 +529,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const leaveVoice = useCallback(async () => {
     voiceJoinedRef.current = false;
     isMutedRef.current = true;
+    localSessionIdRef.current = '';
     setVoiceJoined(false);
     setIsMuted(true);
 
@@ -318,6 +540,10 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     clearInterval(speakingTimerRef.current);
     speakingTimerRef.current = null;
 
+    if (infoConnectedUnsubRef.current) {
+      infoConnectedUnsubRef.current();
+      infoConnectedUnsubRef.current = null;
+    }
     if (signalsUnsubRef.current) {
       signalsUnsubRef.current();
       signalsUnsubRef.current = null;
@@ -326,6 +552,12 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       voiceStatesUnsubRef.current();
       voiceStatesUnsubRef.current = null;
     }
+
+    Object.keys(retryTimersRef.current).forEach((uid) => {
+      clearTimeout(retryTimersRef.current[uid]);
+      delete retryTimersRef.current[uid];
+    });
+    retryCountsRef.current = {};
 
     Object.keys(peerConnectionsRef.current).forEach((uid) => closePeer(uid, null));
     peerConnectionsRef.current = {};
@@ -368,18 +600,41 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           audioCtxRef.current = new AudioCtx();
         }
 
+        const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        localSessionIdRef.current = sessionId;
         voiceJoinedRef.current = true;
         isMutedRef.current = startMuted || !stream;
         setVoiceJoined(true);
         setIsMuted(isMutedRef.current);
 
         const vRef = ref(db, `rooms/${roomId}/voiceStates/${myUid}`);
-        localVoiceDbRef.current = vRef;
-        await set(vRef, { connected: true, muted: isMutedRef.current, updatedAt: serverTimestamp() });
-        onDisconnect(vRef).remove();
-
         const mySignalsRef = ref(db, `rooms/${roomId}/webrtcSignals/${myUid}`);
+        localVoiceDbRef.current = vRef;
+
+        // Clear leftover signals from any prior crashed session before subscribing
+        await remove(mySignalsRef).catch(() => {});
+        onDisconnect(vRef).remove();
         onDisconnect(mySignalsRef).remove();
+        await set(vRef, {
+          connected: true,
+          muted: isMutedRef.current,
+          sessionId,
+          updatedAt: serverTimestamp()
+        });
+
+        // Keep voiceStates presence alive across mobile app switches and Wi-Fi <-> 4G handoffs
+        infoConnectedUnsubRef.current = onValue(ref(db, '.info/connected'), (connSnap) => {
+          if (connSnap.val() === true && voiceJoinedRef.current) {
+            onDisconnect(vRef).remove();
+            onDisconnect(mySignalsRef).remove();
+            set(vRef, {
+              connected: true,
+              muted: isMutedRef.current,
+              sessionId: localSessionIdRef.current,
+              updatedAt: serverTimestamp()
+            }).catch(() => {});
+          }
+        });
 
         signalsUnsubRef.current = onChildAdded(mySignalsRef, (snap) => {
           const sig = snap.val();
@@ -394,12 +649,20 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
           const activePeers = Object.keys(states).filter((uid) => uid !== myUid && states[uid]?.connected);
 
           Object.keys(peerConnectionsRef.current).forEach((uid) => {
-            if (!activePeers.includes(uid)) closePeer(uid);
+            if (!activePeers.includes(uid)) {
+              closePeer(uid, null);
+              return;
+            }
+            const remoteSessionId = states[uid]?.sessionId || '';
+            const existing = peerConnectionsRef.current[uid];
+            if (remoteSessionId && existing.sessionId && existing.sessionId !== remoteSessionId) {
+              closePeer(uid, 'connecting');
+            }
           });
 
           activePeers.forEach((peerUid) => {
             if (!peerConnectionsRef.current[peerUid] && myUid < peerUid) {
-              createPeerConnection(peerUid, true);
+              createPeerConnection(peerUid, true, states[peerUid]?.sessionId || '');
             }
           });
         });
@@ -441,16 +704,23 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   useEffect(() => {
     if (!roomId || !myUid) return undefined;
     joinVoice({ requestMic: false, startMuted: true, notifyDenied: false });
+
+    const onUserGesture = () => {
+      unlockRemoteAudio();
+    };
+    window.addEventListener('pointerdown', onUserGesture, { passive: true });
+    window.addEventListener('keydown', onUserGesture, { passive: true });
+
     return () => {
+      window.removeEventListener('pointerdown', onUserGesture);
+      window.removeEventListener('keydown', onUserGesture);
       leaveVoice();
     };
-  }, [roomId, myUid, joinVoice, leaveVoice]);
+  }, [roomId, myUid, joinVoice, leaveVoice, unlockRemoteAudio]);
 
   // Single tap-to-toggle mic button (MUTED <-> LIVE); requests mic permission ONLY on click
   const toggleMic = useCallback(async () => {
-    if (audioCtxRef.current?.state === 'suspended') {
-      await audioCtxRef.current.resume().catch(() => {});
-    }
+    unlockRemoteAudio();
 
     if (!voiceJoinedRef.current) {
       await joinVoice({ requestMic: true, startMuted: false, notifyDenied: true });
@@ -464,29 +734,12 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         onToast?.('Microphone permission denied — listening only');
         return;
       }
-      const track = stream.getAudioTracks()[0];
-      if (track) {
-        for (const [peerUid, entry] of Object.entries(peerConnectionsRef.current)) {
-          try {
-            const transceivers = entry.pc.getTransceivers();
-            const audioTx = transceivers.find(
-              (tx) => tx.receiver?.track?.kind === 'audio' || tx.sender?.track?.kind === 'audio'
-            );
-            if (audioTx) {
-              if (audioTx.direction === 'recvonly') audioTx.direction = 'sendrecv';
-              else if (audioTx.direction === 'inactive') audioTx.direction = 'sendonly';
-              await audioTx.sender.replaceTrack(track);
-            } else {
-              entry.pc.addTrack(track, stream);
-            }
-            if (entry.pc.signalingState === 'stable') {
-              const offer = await entry.pc.createOffer();
-              await entry.pc.setLocalDescription(offer);
-              sendSignal(peerUid, { type: 'offer', sdp: entry.pc.localDescription.toJSON() });
-            }
-          } catch {
-            // ignore peer renegotiation failure
-          }
+      for (const [peerUid, entry] of Object.entries(peerConnectionsRef.current)) {
+        try {
+          await syncLocalTrackOnPeer(entry);
+          await sendOfferToPeer(peerUid, entry);
+        } catch {
+          // ignore peer renegotiation failure
         }
       }
       isMutedRef.current = false;
@@ -510,7 +763,17 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     if (localVoiceDbRef.current) {
       update(localVoiceDbRef.current, { muted: nextMuted, updatedAt: serverTimestamp() }).catch(() => {});
     }
-  }, [joinVoice, myUid, onToast, requestLocalMic, resetVuMeter, sendSignal, setSpeakingState]);
+  }, [
+    joinVoice,
+    myUid,
+    onToast,
+    requestLocalMic,
+    resetVuMeter,
+    sendOfferToPeer,
+    setSpeakingState,
+    syncLocalTrackOnPeer,
+    unlockRemoteAudio
+  ]);
 
   return {
     audioPoolRef,
