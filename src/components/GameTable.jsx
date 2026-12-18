@@ -56,6 +56,18 @@ export default function GameTable({
 
   const vw = viewport.w;
   const vh = viewport.h;
+  const isMobile = vw < 640;
+  const isStretchedSide = phase === 'SUMMARY';
+  const baseSideCardH = isStretchedSide ? (vh < 620 ? 52 : 62) : vh < 620 ? 48 : vh < 760 ? 54 : 58;
+  const baseDesiredStep = vh < 620 ? 22 : vh < 760 ? 24 : 26;
+  // Pre-calculate full 13-card East/West stack height so South's hand sits directly below it and never shifts as cards are played
+  const maxMobileMiddleH = Math.max(245, vh - 338);
+  const full13SideStackH = 12 * baseDesiredStep + baseSideCardH;
+  const mobileMiddleH =
+    isMobile && phase !== 'WAITING'
+      ? Math.min(maxMobileMiddleH, Math.max(phase === 'BIDDING' ? 296 : 260, full13SideStackH))
+      : null;
+
   const isPlayPhase = phase === 'PLAYING' || phase === 'DUMMY';
   const trickInProgress = (currentTrick?.length || 0) < 4;
   const leadSuit = currentTrick?.[0]?.card?.suit || null;
@@ -119,10 +131,12 @@ export default function GameTable({
     const hasSplit = canPlay && playableCount > 0 && playableCount < cards.length;
 
     if (isSide) {
-      const isStretched = phase === 'SUMMARY';
-      const maxSideH = isStretched
-        ? Math.max(220, vh - (vh < 620 ? 250 : 300))
-        : Math.max(175, vh - (vh < 620 ? 330 : 395));
+      const isStretched = isStretchedSide;
+      const maxSideH = mobileMiddleH
+        ? Math.max(175, mobileMiddleH - 4)
+        : isStretched
+          ? Math.max(220, vh - (vh < 620 ? 250 : 300))
+          : Math.max(175, vh - (vh < 620 ? 330 : 395));
       const isWest = seat === 'W';
       const edgeRadius = isWest ? 'rounded-l-none rounded-r-[4px] border-l-0' : 'rounded-r-none rounded-l-[4px] border-r-0';
       if (!faceUp) {
@@ -145,10 +159,10 @@ export default function GameTable({
       }
 
       // Sideways Dummy: top ~24px strip stays unclipped while stacked cards spread smoothly
-      const sideCardH = isStretched ? (vh < 620 ? 52 : 62) : vh < 620 ? 50 : vh < 760 ? 56 : 62;
+      const sideCardH = baseSideCardH;
       const playCardH = sideCardH + 8;
       const shrunkCardH = Math.max(40, sideCardH - 12);
-      const desiredStep = vh < 620 ? 22 : vh < 760 ? 25 : 27;
+      const desiredStep = baseDesiredStep;
       const targetSpan = isStretched
         ? maxSideH
         : Math.min(maxSideH, Math.max(0, cards.length - 1) * desiredStep + sideCardH);
@@ -306,19 +320,13 @@ export default function GameTable({
     <main
       id="game-view"
       data-phase={phase}
-      className="flex-1 flex flex-col justify-between relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto"
+      className={`flex-1 flex flex-col ${
+        phase === 'WAITING' ? 'justify-between' : 'justify-center sm:justify-between'
+      } relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto`}
     >
-      {/* NORTH HAND & SEAT BADGE (+ CONTRACT PILL WHEN N IS DECLARER OR DURING BIDDING) */}
-      <div className="flex flex-col items-center z-20 pt-2 sm:pt-2.5 flex-shrink-0 px-1 w-full">
-        {phase !== 'WAITING' && (
-          <div
-            id="hand-container-N"
-            className="flex justify-center items-start h-[72px] sm:h-[88px] lg:h-[96px] pt-1 pb-2.5 w-full overflow-visible"
-          >
-            {renderHand('N')}
-          </div>
-        )}
-        <div className="mt-1 sm:mt-1.5 flex flex-col items-center gap-1">
+      {/* NORTH SEAT BADGE (+ CONTRACT) ABOVE TOP CARD STACK */}
+      <div className="flex flex-col items-center z-20 pt-1.5 sm:pt-2 flex-shrink-0 px-1 w-full">
+        <div className="mb-1 flex items-center justify-center flex-wrap gap-1.5">
           <div
             id="seat-badge-N"
             className={`flex items-center gap-1.5 bg-black/55 border rounded-full px-2.5 py-0.5 shadow transition ${
@@ -362,10 +370,22 @@ export default function GameTable({
           )}
           {phase !== 'WAITING' && contract?.declarer === 'N' && renderContractPill()}
         </div>
+
+        {phase !== 'WAITING' && (
+          <div
+            id="hand-container-N"
+            className="flex justify-center items-start h-[70px] sm:h-[86px] lg:h-[94px] pt-0.5 pb-2 w-full overflow-visible"
+          >
+            {renderHand('N')}
+          </div>
+        )}
       </div>
 
       {/* MIDDLE ARENA: WEST EDGE STACK + CENTER STAGE + EAST EDGE STACK */}
-      <div className="flex-1 grid grid-cols-12 items-center relative my-0.5 min-h-0">
+      <div
+        style={mobileMiddleH ? { height: `${mobileMiddleH}px`, flex: '0 0 auto' } : undefined}
+        className="flex-1 sm:flex-1 grid grid-cols-12 items-center relative my-0.5 min-h-0"
+      >
         {/* Subtle Center Table Watermark (matches reference) */}
         {isPlayPhase && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none opacity-[0.11] z-0">
@@ -683,9 +703,9 @@ export default function GameTable({
         </div>
       </div>
 
-      {/* SOUTH HAND + TRICKS COUNTER (Bottom) */}
+      {/* SOUTH HAND + TRICKS COUNTER (Bottom; stats above card stack with top clearance under side stacks) */}
       <div className="flex flex-col items-center z-20 w-full flex-shrink-0 pt-0.5 px-1">
-        <div className="w-full grid grid-cols-3 items-end px-1 sm:px-3 mb-1">
+        <div className="w-full grid grid-cols-3 items-end px-1 sm:px-3 mt-2.5 sm:mt-0.5 mb-1">
           {/* Left: Tricks Them / Us with exact Bridge win targets (matches reference image) */}
           <div className="justify-self-start">
             {phase !== 'WAITING' && (

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v2.3';
+const CACHE_VERSION = 'v2.4';
 const SHELL_CACHE = `bridgeonnet-shell-${CACHE_VERSION}`;
 const ASSETS_CACHE = `bridgeonnet-assets-${CACHE_VERSION}`;
 const FONTS_CACHE = `bridgeonnet-fonts-${CACHE_VERSION}`;
