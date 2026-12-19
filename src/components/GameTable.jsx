@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SEATS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
 import { cardId, isHeartsCardPlayable } from '../engine/heartsEngine';
+import { playCardTurnSound } from '../utils/turnSound';
 import BiddingBox from './BiddingBox';
 import HeartsPassPanel from './HeartsPassPanel';
 import HeartsSummaryModal from './HeartsSummaryModal';
@@ -173,6 +174,29 @@ export default function GameTable({
       : [];
 
   const totalHeartsTricks = SEATS.reduce((sum, s) => sum + (tricksTaken?.[s] || 0), 0);
+  const totalBridgeTricks = (tricksWon?.NS || 0) + (tricksWon?.EW || 0);
+  const totalTricksPlayed = isHearts ? totalHeartsTricks : totalBridgeTricks;
+  const isMyCardTurn =
+    isPlayPhase &&
+    trickInProgress &&
+    !isSpectator &&
+    Boolean(turn) &&
+    (hands?.[turn]?.length || 0) > 0 &&
+    (isHearts
+      ? turn === 'S'
+      : (turn === 'S' && !isLocalDummy) || (turn === contract?.dummy && isLocalDeclarer));
+
+  const turnSoundKey = isMyCardTurn
+    ? `${phase}:${turn}:${totalTricksPlayed}:${currentTrick?.length || 0}`
+    : null;
+  const prevTurnSoundKeyRef = useRef(null);
+
+  useEffect(() => {
+    if (turnSoundKey && turnSoundKey !== prevTurnSoundKeyRef.current) {
+      playCardTurnSound();
+    }
+    prevTurnSoundKeyRef.current = turnSoundKey;
+  }, [turnSoundKey]);
 
   const handleCardPress = (seat, card) => {
     if (isHearts && phase === 'PASSING' && seat === 'S') {

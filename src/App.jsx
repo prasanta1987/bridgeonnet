@@ -6,6 +6,7 @@ import { useBridgeRoom } from './hooks/useBridgeRoom';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useWebRTCVoice } from './hooks/useWebRTCVoice';
 import { registerServiceWorker } from './pwa/registerSW';
+import { playRoomJoinSound, playRoomOfflineSound, unlockTurnAudio } from './utils/turnSound';
 
 /** Compact top-bar exit button shown when playing with bots. */
 function LeaveMatchButton({ onClick, compactLabel = false }) {
@@ -104,6 +105,9 @@ export default function App() {
 
   useWakeLock(view === 'GAME');
 
+  const isInJoinedRoomRef = useRef(false);
+  isInJoinedRoomRef.current = view === 'GAME' && !isSolo && Boolean(roomId);
+
   useEffect(() => {
     const cleanupSW = registerServiceWorker({
       onUpdating: () => showToast('Updating to new version...')
@@ -116,6 +120,9 @@ export default function App() {
     const onOffline = () => {
       setIsOnline(false);
       showToast('Offline mode — cached shell active');
+      if (isInJoinedRoomRef.current) {
+        playRoomOfflineSound();
+      }
     };
     const onBeforeInstall = (e) => {
       e.preventDefault();
@@ -130,6 +137,8 @@ export default function App() {
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
+    window.addEventListener('pointerdown', unlockTurnAudio, { passive: true });
+    window.addEventListener('keydown', unlockTurnAudio, { passive: true });
 
     return () => {
       cleanupSW();
@@ -137,8 +146,62 @@ export default function App() {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('pointerdown', unlockTurnAudio);
+      window.removeEventListener('keydown', unlockTurnAudio);
     };
   }, [showToast]);
+
+  const trackedRoomRef = useRef({ roomId: '', humanOnlineByUid: new Map() });
+  useEffect(() => {
+    if (view !== 'GAME' || isSolo || !roomId || !viewState?.seats) {
+      trackedRoomRef.current = { roomId: '', humanOnlineByUid: new Map() };
+      return;
+    }
+
+    const currentHumans = new Map();
+    Object.values(viewState.seats).forEach((s) => {
+      if (s?.uid && !s.isBot && s.uid !== myUid) {
+        currentHumans.set(s.uid, s.online !== false);
+      }
+    });
+
+    if (trackedRoomRef.current.roomId !== roomId) {
+      trackedRoomRef.current = { roomId, humanOnlineByUid: currentHumans };
+      const hasOnlineOthers = [...currentHumans.values()].some(Boolean);
+      if (!viewState.isHost && hasOnlineOthers) {
+        playRoomJoinSound();
+      }
+      return;
+    }
+
+    const prevHumans = trackedRoomRef.current.humanOnlineByUid;
+    let hasJoinOrReconnect = false;
+    let hasOfflineOrLeave = false;
+
+    for (const [uid, onlineNow] of currentHumans.entries()) {
+      if (!prevHumans.has(uid)) {
+        if (onlineNow) hasJoinOrReconnect = true;
+      } else if (prevHumans.get(uid) === false && onlineNow) {
+        hasJoinOrReconnect = true;
+      } else if (prevHumans.get(uid) === true && !onlineNow) {
+        hasOfflineOrLeave = true;
+      }
+    }
+
+    for (const [uid, wasOnline] of prevHumans.entries()) {
+      if (wasOnline && !currentHumans.has(uid)) {
+        hasOfflineOrLeave = true;
+      }
+    }
+
+    trackedRoomRef.current = { roomId, humanOnlineByUid: currentHumans };
+
+    if (hasJoinOrReconnect) {
+      playRoomJoinSound();
+    } else if (hasOfflineOrLeave) {
+      playRoomOfflineSound();
+    }
+  }, [view, isSolo, roomId, myUid, viewState?.isHost, viewState?.seats]);
 
   const handleInstallPWA = async () => {
     if (!installPrompt) return;
