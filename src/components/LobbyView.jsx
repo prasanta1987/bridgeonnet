@@ -1,6 +1,118 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'v2.1';
+
+/** Swipe-to-activate track that prevents accidental taps on "Host New Table". */
+function SwipeToHostControl({ onActivate }) {
+  const trackRef = useRef(null);
+  const dragRef = useRef({ active: false, startX: 0, maxTravel: 0 });
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const THUMB_W = 50;
+  const PAD = 4;
+
+  const progress = dragRef.current.maxTravel > 0 ? Math.min(1, dragX / dragRef.current.maxTravel) : 0;
+  const isReady = progress >= 0.82;
+
+  const startDrag = (e) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const maxTravel = Math.max(1, track.getBoundingClientRect().width - THUMB_W - PAD * 2);
+    dragRef.current = { active: true, startX: e.clientX - dragX, maxTravel };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const moveDrag = (e) => {
+    if (!dragRef.current.active) return;
+    const next = Math.max(0, Math.min(dragRef.current.maxTravel, e.clientX - dragRef.current.startX));
+    setDragX(next);
+  };
+
+  const endDrag = (e) => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    const completed = dragRef.current.maxTravel > 0 && dragX >= dragRef.current.maxTravel * 0.82;
+    setIsDragging(false);
+    setDragX(0);
+    if (completed) {
+      onActivate?.();
+    }
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      id="btn-create-room"
+      role="slider"
+      tabIndex={0}
+      aria-label="Swipe right to host new table"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(progress * 100)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight' || e.key === 'End') {
+          e.preventDefault();
+          onActivate?.();
+        }
+      }}
+      className={`relative w-full h-11 rounded-xl bg-black/55 border ${
+        isReady ? 'border-emerald-300 shadow-[0_0_14px_rgba(74,222,128,0.45)]' : 'border-emerald-500/45'
+      } flex items-center overflow-hidden select-none focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-colors`}
+    >
+      {/* Dynamic fill behind thumb */}
+      <div
+        aria-hidden="true"
+        style={{ width: `${PAD + dragX + THUMB_W * 0.65}px` }}
+        className={`absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-700/70 to-emerald-500/75 pointer-events-none ${
+          isDragging ? '' : 'transition-all duration-200'
+        }`}
+      />
+
+      {/* Track label */}
+      <span
+        className={`relative z-10 w-full text-center pl-12 pr-3 font-black text-xs sm:text-sm tracking-wide uppercase pointer-events-none transition-colors ${
+          isReady ? 'text-emerald-200' : 'text-emerald-100/85'
+        }`}
+      >
+        {isReady ? 'Release to Host!' : 'Swipe to Host New Table →'}
+      </span>
+
+      {/* Draggable glossy green thumb */}
+      <div
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        style={{
+          width: `${THUMB_W}px`,
+          left: `${PAD}px`,
+          transform: `translateX(${dragX}px)`
+        }}
+        className={`glossy-green-btn absolute inset-y-1 z-20 rounded-lg flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${
+          isDragging ? '' : 'transition-transform duration-200'
+        }`}
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="w-4 h-4 text-white pointer-events-none"
+          aria-hidden="true"
+        >
+          <polyline points="13 17 18 12 13 7" />
+          <polyline points="6 17 11 12 6 7" />
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 export default function LobbyView({
   playerName,
@@ -28,7 +140,7 @@ export default function LobbyView({
         </h2>
         <p className="text-xs text-stone-300 mt-0.5 mb-2.5">
           {isHearts
-            ? '4-Player Bray: pass 3 cards, dodge ♥ & Q♠, lowest points wins.'
+            ? 'Pass 3 cards, dodge ♥ & Q♠, lowest points wins.'
             : 'Play with 4 friends across any network with live voice.'}
         </p>
 
@@ -39,7 +151,7 @@ export default function LobbyView({
               id="btn-select-bridge"
               type="button"
               onClick={() => onSelectGame('BRIDGE')}
-              className={`py-1.5 rounded-lg text-xs font-black transition ${
+              className={`py-1.5 px-1 rounded-lg text-[15px] sm:text-xl leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
                 !isHearts
                   ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow border border-emerald-200/70'
                   : 'text-stone-300 hover:text-white'
@@ -51,7 +163,7 @@ export default function LobbyView({
               id="btn-select-hearts"
               type="button"
               onClick={() => onSelectGame('HEARTS')}
-              className={`py-1.5 rounded-lg text-xs font-black transition ${
+              className={`py-1.5 px-1 rounded-lg text-[15px] sm:text-xl leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
                 isHearts
                   ? 'bg-gradient-to-b from-rose-500 to-rose-700 text-white shadow border border-rose-200/70'
                   : 'text-stone-300 hover:text-white'
@@ -86,7 +198,7 @@ export default function LobbyView({
         )}
 
         <div className="text-left mb-3">
-          <label className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
+          <label className="block text-[14px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
             Your Name
           </label>
           <input
@@ -100,7 +212,7 @@ export default function LobbyView({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 if (roomCodeInput.trim()) onJoinRoom();
-                else onCreateRoom();
+                else e.currentTarget.blur();
               }
             }}
             placeholder="Enter your name"
@@ -139,13 +251,14 @@ export default function LobbyView({
           </button>
         </div>
 
-        <button
-          id="btn-create-room"
-          onClick={onCreateRoom}
-          className="glossy-green-btn w-full py-2.5 rounded-xl font-black text-sm tracking-wide uppercase mt-4"
-        >
-          Host New Table
-        </button>
+        <div className="flex items-center gap-2 my-3">
+          <div className="flex-1 h-px bg-emerald-400/25" />
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">or create new room</span>
+          <div className="flex-1 h-px bg-emerald-400/25" />
+        </div>
+
+        <SwipeToHostControl onActivate={onCreateRoom} />
+
         <div className="flex items-center gap-2 my-3">
           <div className="flex-1 h-px bg-amber-400/25" />
           <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">or practice offline</span>
@@ -156,7 +269,7 @@ export default function LobbyView({
           id="btn-play-solo"
           type="button"
           onClick={onPlaySolo}
-          className="w-full py-2.5 rounded-xl bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/80 text-slate-950 font-black text-xs sm:text-sm tracking-wide uppercase shadow transition"
+          className="w-full py-2.5 rounded-xl bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/80 text-slate-950 font-black text-sm tracking-wide uppercase shadow transition"
         >
           Play Solo (vs 3 Bots)
         </button>

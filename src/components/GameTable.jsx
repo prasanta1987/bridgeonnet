@@ -58,6 +58,7 @@ export default function GameTable({
     heartsBroken = false,
     passDir = 'LEFT',
     passSubmitted = false,
+    submittedPassCards = [],
     passSubmittedSeats = {},
     lastBidIndex,
     bids,
@@ -71,10 +72,13 @@ export default function GameTable({
   const isHearts = gameType === 'HEARTS';
 
   useEffect(() => {
-    if (!isHearts || phase !== 'PASSING' || passSubmitted) {
+    if (!isHearts || phase !== 'PASSING') {
       setPassSelection([]);
     }
-  }, [isHearts, phase, passSubmitted]);
+  }, [isHearts, phase]);
+
+  const activePassCards =
+    passSubmitted && submittedPassCards.length === 3 ? submittedPassCards : passSelection;
 
   const togglePassCard = (card) => {
     const id = cardId(card);
@@ -106,6 +110,23 @@ export default function GameTable({
   const leadSuit = currentTrick?.[0]?.card?.suit || null;
   const isLocalDeclarer = !isSpectator && contract?.declarer === 'S';
   const isLocalDummy = !isSpectator && contract?.dummy === 'S';
+
+  // Compute exact leftover center space from device size + left/right/top/bottom card positions
+  const baseSideCardW = vw < 640 ? 54 : vw < 1024 ? 68 : 76;
+  const expandedSideCardW = vw < 640 ? 60 : vw < 1024 ? 76 : 84;
+  const sideBadgeW = vw < 640 ? 30 : 36;
+  const sideReservedW = (seat) => {
+    const isRevealedSideDummy = !isHearts && dummyRevealed && contract?.dummy === seat;
+    const cardW = isRevealedSideDummy && isLocalDeclarer && turn === seat ? expandedSideCardW : isRevealedSideDummy ? baseSideCardW + 4 : baseSideCardW;
+    return cardW + sideBadgeW;
+  };
+  const availCenterW = Math.max(140, vw - sideReservedW('W') - sideReservedW('E') - (isMobile ? 12 : 32));
+  const estMiddleH = mobileMiddleH || Math.max(240, vh - (vw < 1024 ? 320 : 350));
+  const availDiamondH = Math.max(156, estMiddleH - (lastTrick?.cards?.length > 0 ? 84 : 44));
+  const trickCardW = vw < 640 ? 48 : 56;
+  const trickCardH = vw < 640 ? 69 : 82;
+  const trickArenaW = Math.max(trickCardW * 2 + 44, Math.min(availCenterW, vw < 640 ? 270 : vw < 1024 ? 340 : 400));
+  const trickArenaH = Math.max(trickCardH * 2 + 24, Math.min(availDiamondH, vw < 640 ? 232 : vw < 1024 ? 268 : 296));
 
   const isSpeakingSeat = (seat) => {
     const uid = seats?.[seat]?.uid;
@@ -168,7 +189,8 @@ export default function GameTable({
     const isSide = seat === 'W' || seat === 'E';
     const isDummySeat = !isHearts && Boolean(contract && contract.dummy === seat);
     const faceUp = (isSouth && !isSpectator) || (isDummySeat && dummyRevealed) || phase === 'SUMMARY';
-    const isPassSelecting = isHearts && phase === 'PASSING' && isSouth && !isSpectator && !passSubmitted;
+    const isPassingView = isHearts && phase === 'PASSING' && isSouth && !isSpectator;
+    const isPassSelecting = isPassingView && !passSubmitted;
     const localControlsSeat = isHearts
       ? !isSpectator && isSouth
       : !isSpectator && ((isSouth && !isLocalDummy) || (isDummySeat && isLocalDeclarer));
@@ -177,7 +199,7 @@ export default function GameTable({
 
     const playableFlags = cards.map((c) => {
       if (!canPlay) return false;
-      if (isPassSelecting) return passSelection.some((p) => cardId(p) === cardId(c));
+      if (isPassSelecting) return activePassCards.some((p) => cardId(p) === cardId(c));
       if (isHearts) {
         return isHeartsCardPlayable(c, cards, currentTrick, totalHeartsTricks, heartsBroken);
       }
@@ -303,6 +325,8 @@ export default function GameTable({
 
     return cards.map((card, idx) => {
       const ok = playableFlags[idx];
+      const selectedForPass =
+        isPassingView && activePassCards.some((p) => cardId(p) === cardId(card));
       const key = `${seat}-${card.suit}-${card.rank}`;
       const prevW = idx > 0 ? (hasSplit ? (playableFlags[idx - 1] ? playW : shrunkW) : baseW) : 0;
       const marginLeftVal =
@@ -317,7 +341,7 @@ export default function GameTable({
           card={card}
           faceUp={faceUp}
           playable={!isPassSelecting && ok}
-          selected={isPassSelecting && ok}
+          selected={selectedForPass}
           allowSelect={isPassSelecting}
           expanded={hasSplit && ok}
           shrunk={hasSplit && !ok}
@@ -451,7 +475,9 @@ export default function GameTable({
       {/* MIDDLE ARENA: WEST EDGE STACK + CENTER STAGE + EAST EDGE STACK */}
       <div
         style={mobileMiddleH ? { height: `${mobileMiddleH}px`, flex: '0 0 auto' } : undefined}
-        className="flex-1 sm:flex-1 grid grid-cols-12 items-center relative my-0.5 min-h-0"
+        className={`flex-1 sm:flex-1 ${
+          isPlayPhase || phase === 'SUMMARY' ? 'flex justify-between' : 'grid grid-cols-12'
+        } items-center relative my-0.5 min-h-0`}
       >
         {/* Subtle Center Table Watermark (matches reference) */}
         {isPlayPhase && (
@@ -463,13 +489,13 @@ export default function GameTable({
           </div>
         )}
 
-        {/* WEST VERTICAL STACK (Flush Left Edge; tucked behind wide Bidding box during BIDDING) */}
+        {/* WEST VERTICAL STACK (Flush Left Edge; tucked behind wide Bidding/Passing box) */}
         <div
           className={`${
-            phase === 'BIDDING'
+            phase === 'BIDDING' || phase === 'PASSING'
               ? 'absolute left-0 top-1/2 -translate-y-1/2 flex-row items-center gap-0.5 opacity-85 pointer-events-none'
               : isPlayPhase || phase === 'SUMMARY'
-                ? 'col-span-3 sm:col-span-2 flex-row items-center gap-1'
+                ? 'flex-shrink-0 flex-row items-center gap-1'
                 : 'col-span-2 flex-col items-start'
           } flex justify-start z-10 min-h-0 pl-0`}
         >
@@ -529,13 +555,13 @@ export default function GameTable({
           </div>
         </div>
 
-        {/* CENTER STAGE (Expands nearly full width during BIDDING without hiding South cards) */}
+        {/* CENTER STAGE (Expands into all leftover horizontal space between side seats) */}
         <div
           className={`${
-            phase === 'BIDDING'
+            phase === 'BIDDING' || phase === 'PASSING'
               ? 'col-span-12 px-1.5 sm:px-4'
               : isPlayPhase || phase === 'SUMMARY'
-                ? 'col-span-6 sm:col-span-8'
+                ? 'flex-1 min-w-0 px-1 sm:px-3'
                 : 'col-span-8'
           } flex flex-col items-center justify-center z-30 relative min-h-0 max-h-full`}
         >
@@ -593,7 +619,7 @@ export default function GameTable({
           {isHearts && phase === 'PASSING' && (
             <HeartsPassPanel
               passDir={passDir}
-              selectedCards={passSelection}
+              selectedCards={activePassCards}
               hasSubmitted={passSubmitted}
               submittedSeats={passSubmittedSeats}
               seats={seats}
@@ -625,7 +651,10 @@ export default function GameTable({
                 {turnBannerText || 'Waiting...'}
               </div>
 
-              <div className="relative w-40 h-44 sm:w-56 sm:h-56 flex items-center justify-center">
+              <div
+                style={{ width: `${trickArenaW}px`, height: `${trickArenaH}px` }}
+                className="relative max-w-full flex items-center justify-center"
+              >
                 <div
                   id="trick-slot-N"
                   className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed border-white/25 flex items-center justify-center"
@@ -743,13 +772,13 @@ export default function GameTable({
           )}
         </div>
 
-        {/* EAST VERTICAL STACK (Flush Right Edge; tucked behind wide Bidding box during BIDDING) */}
+        {/* EAST VERTICAL STACK (Flush Right Edge; tucked behind wide Bidding/Passing box) */}
         <div
           className={`${
-            phase === 'BIDDING'
+            phase === 'BIDDING' || phase === 'PASSING'
               ? 'absolute right-0 top-1/2 -translate-y-1/2 flex-row-reverse items-center gap-0.5 opacity-85 pointer-events-none'
               : isPlayPhase || phase === 'SUMMARY'
-                ? 'col-span-3 sm:col-span-2 flex-row-reverse items-center gap-1'
+                ? 'flex-shrink-0 flex-row-reverse items-center gap-1'
                 : 'col-span-2 flex-col items-end'
           } flex justify-start z-10 min-h-0 pr-0`}
         >

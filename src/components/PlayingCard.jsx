@@ -44,7 +44,9 @@ export default function PlayingCard({
   const interactiveCls = playable
     ? 'playable'
     : selected
-      ? 'pass-selected cursor-pointer'
+      ? allowSelect
+        ? 'pass-selected cursor-pointer'
+        : 'pass-selected'
       : allowSelect
         ? 'cursor-pointer'
         : canClick

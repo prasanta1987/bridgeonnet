@@ -1586,6 +1586,7 @@ export function useBridgeRoom(onToast) {
       heartsBroken: Boolean(roomData.heartsBroken),
       passDir: roomData.passDir || 'LEFT',
       passSubmitted: Boolean(!isSpectator && normArr(rawPassSubs[mySeat]).length === 3),
+      submittedPassCards: !isSpectator ? normArr(rawPassSubs[mySeat]) : [],
       passSubmittedSeats: rotatedPassSubmittedSeats,
       scores: gameType === 'HEARTS' ? rotatedHeartsScores : rotatedScores,
       lastBidIndex: auction.highestIdx,
