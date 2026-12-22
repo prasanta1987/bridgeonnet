@@ -54,11 +54,11 @@ export function SideCardDesign({
       aria-pressed={onClick && ariaPressed !== undefined ? ariaPressed : undefined}
       style={style}
       onClick={onClick}
-      className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none appearance-none text-left p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
+      className={`classic-card-side ${sideDirCls} ${sizeCls} block flex-shrink-0 relative overflow-hidden select-none appearance-none text-left p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
     >
-      {/* Top exposed corner index: SVG suit pip locked tightly right next to rank on any device width */}
+      {/* Top exposed corner index: pinned at top so button UA alignment can never shift it */}
       <div
-        className={`relative z-10 flex items-center justify-end gap-0.5 sm:gap-1 whitespace-nowrap ${
+        className={`absolute top-0 inset-x-0 z-10 flex items-center justify-end gap-0.5 sm:gap-1 whitespace-nowrap ${
           isWest ? 'flex-row pr-1 sm:pr-1.5 pl-0.5' : 'flex-row-reverse pl-1 sm:pl-1.5 pr-0.5'
         } pt-[2px] h-[20px] sm:h-[22px] leading-none ${colorCls}`}
       >
@@ -100,9 +100,9 @@ export function StandardCardDesign({
   const colorCls = SUIT_COLORS[card.suit] || 'text-slate-950';
   const isTen = card.rank === '10';
   const isDangerQueen = isHearts && card.suit === 'S' && card.rank === 'Q';
-  const cardPadCls = shrunk
-    ? 'pt-[2px] pl-[2px] pr-0.5 sm:pt-1 sm:pl-1 sm:pr-1'
-    : 'pt-[3px] pl-[3px] pr-0.5 sm:pt-1 sm:pl-1.5 sm:pr-1';
+  const indexPosCls = shrunk
+    ? 'top-[2px] left-[2px] sm:top-1 sm:left-1'
+    : 'top-[3px] left-[3px] sm:top-1 sm:left-1.5';
 
   const indexWidthCls = isSouth
     ? shrunk
@@ -159,10 +159,10 @@ export function StandardCardDesign({
       aria-pressed={onClick && ariaPressed !== undefined ? ariaPressed : undefined}
       style={style}
       onClick={onClick}
-      className={`classic-card ${dangerCls} ${sizeCls} flex-shrink-0 relative overflow-hidden ${cardPadCls} select-none appearance-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
+      className={`classic-card ${dangerCls} ${sizeCls} block flex-shrink-0 relative overflow-hidden p-0 select-none appearance-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
     >
-      {/* Top-left rank & SVG suit index stacked tightly together */}
-      <div className={`card-corner-index relative z-10 flex flex-col items-center ${indexWidthCls} leading-none ${colorCls}`}>
+      {/* Top-left rank & SVG suit index pinned absolutely so button UA styles never center it */}
+      <div className={`card-corner-index absolute ${indexPosCls} z-10 flex flex-col items-center ${indexWidthCls} leading-none ${colorCls}`}>
         <span
           className={`card-corner-rank ${rankSizeCls} font-black leading-[0.95] whitespace-nowrap ${
             isTen ? 'scale-x-[0.8] tracking-tighter origin-center' : 'tracking-tighter'
