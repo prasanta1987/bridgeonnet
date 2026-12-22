@@ -81,7 +81,7 @@ export function buildTurnBannerText({
   return '';
 }
 
-export function buildRoomViewState({ roomData, roomId, isSolo, myUid }) {
+export function buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs = [] }) {
   if (!roomData) return null;
   const activeUid = isSolo ? SOLO_UID : myUid;
   const seats = roomData.seats || {};
@@ -273,7 +273,7 @@ export function buildRoomViewState({ roomData, roomId, isSolo, myUid }) {
     canRedouble,
     turnBannerText,
     lastHandSummary: rotatedSummary,
-    logs: normArr(roomData.logs),
+    logs: normArr(localLogs),
     voiceStates
   };
 }

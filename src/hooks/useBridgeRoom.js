@@ -17,7 +17,6 @@ import {
 import { auth, db } from '../firebase/client';
 import {
   analyzeBidding,
-  appendLog,
   BOT_NAMES,
   calculateBridgeScore,
   chooseBotBid,
@@ -25,7 +24,6 @@ import {
   createSortedHands,
   determineTrickWinner,
   findMySeat,
-  formatBidShort,
   generateRoomCode,
   isBidLegal,
   nextSeat,
@@ -33,7 +31,6 @@ import {
   normalizeRoomCode,
   partnershipOf,
   SEATS,
-  SUIT_SYMBOLS,
   visualToCanonical,
   VULNS
 } from '../engine/bridgeEngine';
@@ -45,10 +42,16 @@ import {
   determineHeartsTrickWinner,
   findTwoOfClubsSeat,
   HEARTS_PASS_CYCLE,
-  HEARTS_PASS_LABELS,
   isHeartsCardPlayable,
   resolveHeartsPass
 } from '../engine/heartsEngine';
+import {
+  appendRoomLogs,
+  deriveRoomLogEvents,
+  loadRoomLogs,
+  pruneExpiredRoomLogs,
+  saveRoomLogs
+} from '../utils/localRoomLogs';
 import {
   buildRoomViewState,
   computeGameHint,
@@ -57,6 +60,7 @@ import {
   STORAGE_NAME_KEY
 } from './bridgeRoomViewState';
 
+const CLEANUP_COOLDOWN_MS = 10 * 60 * 1000;
 let authInitPromise = null;
 
 function ensureAnonymousSignIn() {
@@ -98,6 +102,7 @@ export function useBridgeRoom(onToast) {
     return param ? normalizeRoomCode(param) : '';
   });
   const [roomData, setRoomData] = useState(null);
+  const [localLogs, setLocalLogs] = useState([]);
   const [view, setView] = useState('LOBBY');
   const [selectedGame, setSelectedGame] = useState('BRIDGE'); // 'BRIDGE' | 'HEARTS'
   const [roomError, setRoomError] = useState('');
@@ -109,6 +114,11 @@ export function useBridgeRoom(onToast) {
 
   const roomDataRef = useRef(null);
   roomDataRef.current = roomData;
+  const localLogsRef = useRef([]);
+  localLogsRef.current = localLogs;
+  const prevLogRoomRef = useRef(null);
+  const prevLogRoomIdRef = useRef('');
+  const lastRemoteCleanupAtRef = useRef(0);
   const isSoloRef = useRef(false);
   isSoloRef.current = isSolo;
   const roomUnsubRef = useRef(null);
@@ -175,7 +185,6 @@ export function useBridgeRoom(onToast) {
         room.phase = 'PASSING';
         room.turn = null;
       }
-      room.logs = appendLog(room.logs, `--- Bray Hand #${nextHandNumber} dealt (${HEARTS_PASS_LABELS[passDir]}) ---`);
       return room;
     }
 
@@ -194,10 +203,6 @@ export function useBridgeRoom(onToast) {
     room.lastTrick = null;
     room.tricksWon = { NS: 0, EW: 0 };
     room.lastHandSummary = null;
-    room.logs = appendLog(
-      room.logs,
-      `--- Hand #${nextHandNumber} dealt (Dealer: ${room.seats?.[nextDealer]?.name || nextDealer}, Vuln: ${nextVuln}) ---`
-    );
     return room;
   };
 
@@ -236,13 +241,10 @@ export function useBridgeRoom(onToast) {
     const entry = { seat, ...bid };
     bids.push(entry);
     room.bids = bids;
-    const pName = room.seats?.[seat]?.name || seat;
-    room.logs = appendLog(room.logs, `${pName} bids ${formatBidShort(entry)}.`);
 
     const updatedAuction = analyzeBidding(bids);
     if (updatedAuction.passedOut) {
       room.turn = null;
-      room.logs = appendLog(room.logs, 'All Pass — Hand Passed Out! Redealing...');
     } else if (updatedAuction.auctionClosed && updatedAuction.contract) {
       room.contract = updatedAuction.contract;
       room.phase = 'PLAYING';
@@ -250,15 +252,6 @@ export function useBridgeRoom(onToast) {
       room.currentTrick = [];
       room.tricksWon = { NS: 0, EW: 0 };
       room.turn = nextSeat(updatedAuction.contract.declarer);
-      const declName = room.seats?.[updatedAuction.contract.declarer]?.name || updatedAuction.contract.declarer;
-      const dumName = room.seats?.[updatedAuction.contract.dummy]?.name || updatedAuction.contract.dummy;
-      const leadSeat = nextSeat(updatedAuction.contract.declarer);
-      const leadName = room.seats?.[leadSeat]?.name || leadSeat;
-      const dblTxt = updatedAuction.contract.redoubled ? 'XX' : updatedAuction.contract.doubled ? 'X' : '';
-      room.logs = appendLog(
-        room.logs,
-        `Contract: ${updatedAuction.contract.level}${SUIT_SYMBOLS[updatedAuction.contract.denom]}${dblTxt} by ${declName}. Dummy: ${dumName}. Opening lead: ${leadName}.`
-      );
     } else {
       room.turn = nextSeat(seat);
     }
@@ -305,8 +298,6 @@ export function useBridgeRoom(onToast) {
 
       if (card.suit === 'H' && !room.heartsBroken) {
         room.heartsBroken = true;
-        const breakerName = room.seats?.[seat]?.name || seat;
-        room.logs = appendLog(room.logs, `♥ ${breakerName} broke Hearts!`);
       }
       room.turn = trick.length < 4 ? nextSeat(seat) : null;
       return room;
@@ -327,8 +318,6 @@ export function useBridgeRoom(onToast) {
     const totalTricksPlayed = (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
     if (totalTricksPlayed === 0 && trick.length === 1) {
       room.dummyRevealed = true;
-      const openerName = room.seats?.[seat]?.name || seat;
-      room.logs = appendLog(room.logs, `${openerName} leads ${card.rank}${SUIT_SYMBOLS[card.suit]}. Dummy revealed.`);
     }
 
     room.turn = trick.length < 4 ? nextSeat(seat) : null;
@@ -372,12 +361,6 @@ export function useBridgeRoom(onToast) {
       room.lastTrick = { winner, cards: trick.map((t) => ({ seat: t.seat, card: t.card })) };
       room.currentTrick = [];
 
-      const winName = room.seats?.[winner]?.name || winner;
-      room.logs = appendLog(
-        room.logs,
-        `${winName} wins the trick${trickPts > 0 ? ` (+${trickPts} pts)` : ''}.`
-      );
-
       if (playedCount + 1 >= 13) {
         const res = calculateHeartsHandResult(room.handPoints, room.scores, room.seats);
         room.scores = res.cumulativeBySeat;
@@ -391,7 +374,6 @@ export function useBridgeRoom(onToast) {
         };
         room.phase = 'SUMMARY';
         room.turn = null;
-        room.logs = appendLog(room.logs, res.headline);
       } else {
         room.turn = winner;
       }
@@ -413,9 +395,6 @@ export function useBridgeRoom(onToast) {
     };
     room.currentTrick = [];
 
-    const winName = room.seats?.[winner]?.name || winner;
-    room.logs = appendLog(room.logs, `${winName} wins the trick (${room.tricksWon.NS}-${room.tricksWon.EW}).`);
-
     if ((room.tricksWon.NS || 0) + (room.tricksWon.EW || 0) >= 13) {
       const scoreResult = calculateBridgeScore(room.contract, room.tricksWon, room.vulnerability, room.seats);
       room.scores = { ...(room.scores || { NS: 0, EW: 0 }) };
@@ -427,7 +406,6 @@ export function useBridgeRoom(onToast) {
       };
       room.phase = 'SUMMARY';
       room.turn = null;
-      room.logs = appendLog(room.logs, scoreResult.logLine);
     } else {
       room.turn = winner;
     }
@@ -446,8 +424,6 @@ export function useBridgeRoom(onToast) {
       room.passSubmissions = {};
       room.phase = 'PLAYING';
       room.turn = findTwoOfClubsSeat(room.hands);
-      const leadName = room.seats?.[room.turn]?.name || room.turn;
-      room.logs = appendLog(room.logs, `Cards passed (${room.passDir}). ${leadName} leads 2♣.`);
     }
     return room;
   };
@@ -538,7 +514,6 @@ export function useBridgeRoom(onToast) {
         const seatInfo = room.seats[s];
         if (seatInfo && !seatInfo.isBot && seatInfo.uid && expiredSet.has(seatInfo.uid) && !presence[seatInfo.uid]) {
           room.seats[s] = null;
-          room.logs = appendLog(room.logs, `${seatInfo.name || s} disconnected — seat ${s} is now open.`);
           changed = true;
         }
       }
@@ -734,6 +709,9 @@ export function useBridgeRoom(onToast) {
     setIsSolo(false);
     setRoomId(targetRoomId);
     setView('GAME');
+    prevLogRoomRef.current = null;
+    prevLogRoomIdRef.current = targetRoomId;
+    setLocalLogs(loadRoomLogs(targetRoomId));
 
     const pRef = ref(db, `rooms/${targetRoomId}/presence/${uid}`);
     presenceDbRef.current = pRef;
@@ -754,6 +732,9 @@ export function useBridgeRoom(onToast) {
         onToast?.(msg);
         setView('LOBBY');
         setRoomData(null);
+        setLocalLogs([]);
+        prevLogRoomRef.current = null;
+        prevLogRoomIdRef.current = '';
         return;
       }
       setRoomError('');
@@ -766,6 +747,9 @@ export function useBridgeRoom(onToast) {
         cleanupRoomListeners();
         setIsSolo(false);
         setRoomData(null);
+        setLocalLogs([]);
+        prevLogRoomRef.current = null;
+        prevLogRoomIdRef.current = '';
         setRoomId('');
         setView('LOBBY');
         window.history.replaceState(null, '', window.location.pathname);
@@ -806,8 +790,6 @@ export function useBridgeRoom(onToast) {
     localStorage.setItem(STORAGE_NAME_KEY, cleanName);
 
     try {
-      cleanupStaleRooms();
-
       let newRoomId = generateRoomCode();
       for (let i = 0; i < 5; i++) {
         const snap = await get(ref(db, `rooms/${newRoomId}`));
@@ -847,11 +829,11 @@ export function useBridgeRoom(onToast) {
         handPoints: { N: 0, E: 0, S: 0, W: 0 },
         heartsBroken: false,
         scores: isHearts ? { N: 0, E: 0, S: 0, W: 0 } : { NS: 0, EW: 0 },
-        lastHandSummary: null,
-        logs: [`${cleanName} created ${isHearts ? 'Bray (Hearts)' : 'Bridge'} table ${newRoomId}.`]
+        lastHandSummary: null
       };
 
       await set(ref(db, `rooms/${newRoomId}`), initialRoom);
+      saveRoomLogs(newRoomId, [`${cleanName} created ${isHearts ? 'Bray (Hearts)' : 'Bridge'} table ${newRoomId}.`]);
       window.history.replaceState(null, '', `?room=${newRoomId}`);
       setRoomCodeInput(newRoomId);
       subscribeToRoom(newRoomId, uid);
@@ -950,7 +932,6 @@ export function useBridgeRoom(onToast) {
         }
 
         room.seats[openSeat] = { uid, name: cleanName, isBot: false };
-        room.logs = appendLog(room.logs, `${cleanName} joined seat ${openSeat}.`);
         assignedSeat = openSeat;
         return room;
       });
@@ -1022,11 +1003,7 @@ export function useBridgeRoom(onToast) {
           tricksTaken: { N: 0, E: 0, S: 0, W: 0 },
           handPoints: { N: 0, E: 0, S: 0, W: 0 },
           scores: { N: 0, E: 0, S: 0, W: 0 },
-          lastHandSummary: null,
-          logs: [
-            `${cleanName} started Solo Bray (Hearts) vs 3 AI bots.`,
-            `--- Bray Hand #1 dealt (Pass 3 Left) ---`
-          ]
+          lastHandSummary: null
         }
       : {
           gameType: 'BRIDGE',
@@ -1049,13 +1026,16 @@ export function useBridgeRoom(onToast) {
           currentTrick: [],
           tricksWon: { NS: 0, EW: 0 },
           scores: { NS: 0, EW: 0 },
-          lastHandSummary: null,
-          logs: [
-            `${cleanName} started a Solo match vs 3 AI bots.`,
-            `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`
-          ]
+          lastHandSummary: null
         };
 
+    const initialSoloLogs = isHearts
+      ? [`${cleanName} started Solo Bray (Hearts) vs 3 AI bots.`, '--- Bray Hand #1 dealt (Pass 3 Left) ---']
+      : [`${cleanName} started a Solo match vs 3 AI bots.`, `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`];
+
+    prevLogRoomRef.current = null;
+    prevLogRoomIdRef.current = 'SOLO';
+    setLocalLogs(saveRoomLogs('SOLO', initialSoloLogs));
     setIsSolo(true);
     setRoomId('SOLO');
     setRoomData(soloRoom);
@@ -1082,8 +1062,7 @@ export function useBridgeRoom(onToast) {
         seats[seatB] = a;
         return {
           ...prev,
-          seats,
-          logs: appendLog(prev.logs, `Swapped ${seatA} (${a?.name || 'Empty'}) ↔ ${seatB} (${b?.name || 'Empty'}).`)
+          seats
         };
       });
       return;
@@ -1098,7 +1077,6 @@ export function useBridgeRoom(onToast) {
       const b = room.seats[seatB] || null;
       room.seats[seatA] = b;
       room.seats[seatB] = a;
-      room.logs = appendLog(room.logs, `Swapped ${seatA} (${a?.name || 'Empty'}) ↔ ${seatB} (${b?.name || 'Empty'}).`);
       return room;
     });
   }, [myUid, roomId]);
@@ -1117,18 +1095,13 @@ export function useBridgeRoom(onToast) {
       if (!room) return null;
       const presence = room.presence || {};
       room.seats = room.seats || {};
-      let added = 0;
       for (const s of SEATS) {
         const seatInfo = room.seats[s];
         const isVacant = !seatInfo || !seatInfo.uid;
         const isOfflineHuman = Boolean(seatInfo && !seatInfo.isBot && seatInfo.uid && !presence[seatInfo.uid]);
         if (isVacant || isOfflineHuman) {
           room.seats[s] = { uid: `bot_${s}`, name: BOT_NAMES[s], isBot: true };
-          added++;
         }
-      }
-      if (added > 0) {
-        room.logs = appendLog(room.logs, `Host filled ${added} open seat(s) with AI bots.`);
       }
       return room;
     });
@@ -1154,7 +1127,6 @@ export function useBridgeRoom(onToast) {
         const canReplace = !target || !target.uid || (!target.isBot && !presence[target.uid]);
         if (!canReplace) return;
         room.seats[canonicalSeat] = { uid: `bot_${canonicalSeat}`, name: BOT_NAMES[canonicalSeat], isBot: true };
-        room.logs = appendLog(room.logs, `${BOT_NAMES[canonicalSeat]} took seat ${canonicalSeat} to continue.`);
         return room;
       });
     },
@@ -1179,7 +1151,6 @@ export function useBridgeRoom(onToast) {
         const target = room.seats[canonicalSeat];
         if (!target || !target.uid || target.uid === activeUid) return;
         room.seats[canonicalSeat] = null;
-        room.logs = appendLog(room.logs, `Seat ${canonicalSeat} (${target.name}) opened for a new player.`);
         return room;
       });
     },
@@ -1197,8 +1168,7 @@ export function useBridgeRoom(onToast) {
               dummyRevealed: false,
               currentTrick: [],
               lastTrick: null,
-              turn: null,
-              logs: appendLog(prev.logs, 'Returned to table seats for partner swap.')
+              turn: null
             }
           : prev
       );
@@ -1214,7 +1184,6 @@ export function useBridgeRoom(onToast) {
       room.currentTrick = [];
       room.lastTrick = null;
       room.turn = null;
-      room.logs = appendLog(room.logs, 'Returned to table seats for partner swap.');
       return room;
     });
   }, [roomId]);
@@ -1227,6 +1196,9 @@ export function useBridgeRoom(onToast) {
     cleanupRoomListeners();
     setIsSolo(false);
     setRoomData(null);
+    setLocalLogs([]);
+    prevLogRoomRef.current = null;
+    prevLogRoomIdRef.current = '';
     setRoomId('');
     setView('LOBBY');
     window.history.replaceState(null, '', window.location.pathname);
@@ -1237,9 +1209,7 @@ export function useBridgeRoom(onToast) {
         room.seats = room.seats || {};
         const seat = findMySeat(room.seats, leavingUid);
         if (seat) {
-          const oldName = room.seats[seat]?.name || seat;
           room.seats[seat] = null;
-          room.logs = appendLog(room.logs, `${oldName} left seat ${seat}.`);
         }
         if (room.hostUid === leavingUid) {
           const presence = room.presence || {};
@@ -1315,9 +1285,39 @@ export function useBridgeRoom(onToast) {
     };
   }, [cleanupRoomListeners]);
 
+  // Run all 24h TTL cleanup on landing / Lobby instead of waiting for room creation
+  useEffect(() => {
+    if (view !== 'LOBBY') return;
+    pruneExpiredRoomLogs(ROOM_TTL_MS);
+    if (!myUid) return;
+    const now = Date.now();
+    if (now - lastRemoteCleanupAtRef.current < CLEANUP_COOLDOWN_MS) return;
+    lastRemoteCleanupAtRef.current = now;
+    cleanupStaleRooms();
+  }, [myUid, view]);
+
+  // Derive and persist game logs locally from room state transitions (0 Firebase DB bytes)
+  useEffect(() => {
+    if (!roomData || !roomId) return;
+    if (prevLogRoomIdRef.current !== roomId) {
+      prevLogRoomIdRef.current = roomId;
+      prevLogRoomRef.current = roomData;
+      return;
+    }
+    const prevRoom = prevLogRoomRef.current;
+    prevLogRoomRef.current = roomData;
+    if (!prevRoom || prevRoom === roomData) return;
+
+    const events = deriveRoomLogEvents(prevRoom, roomData);
+    if (events.length === 0) return;
+    const nextLogs = appendRoomLogs(roomId, localLogsRef.current, events);
+    localLogsRef.current = nextLogs;
+    setLocalLogs(nextLogs);
+  }, [roomData, roomId]);
+
   const viewState = useMemo(
-    () => buildRoomViewState({ roomData, roomId, isSolo, myUid }),
-    [isSolo, myUid, roomData, roomId]
+    () => buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs }),
+    [isSolo, localLogs, myUid, roomData, roomId]
   );
 
   return {

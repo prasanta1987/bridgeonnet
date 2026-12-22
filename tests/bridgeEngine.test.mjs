@@ -23,6 +23,13 @@ import {
   isHeartsCardPlayable,
   resolveHeartsPass
 } from '../src/engine/heartsEngine.js';
+import {
+  deriveRoomLogEvents,
+  loadRoomLogs,
+  LOG_KEY_PREFIX,
+  pruneExpiredRoomLogs,
+  saveRoomLogs
+} from '../src/utils/localRoomLogs.js';
 
 assert.equal(normalizeRoomCode('482910'), '482910');
 assert.equal(normalizeRoomCode('482-910'), '482910');
@@ -188,4 +195,72 @@ new vm.Script(swCode, { filename: 'sw.js' });
 const manifest = JSON.parse(fs.readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
 assert.equal(manifest.display, 'standalone');
 
-console.log('All Bridge Engine + SW + PWA checks passed!');
+// 8. Validate local room log derivation & 24h TTL cleanup
+const seats4 = {
+  N: { uid: 'uN', name: 'Anika', isBot: false },
+  E: { uid: 'uE', name: 'Vikram', isBot: true },
+  S: { uid: 'uS', name: 'PK', isBot: false },
+  W: { uid: 'uW', name: 'Dev', isBot: true }
+};
+const bridgeWait = { gameType: 'BRIDGE', phase: 'WAITING', handNumber: 0, seats: seats4, bids: [] };
+const bridgeDeal = { ...bridgeWait, phase: 'BIDDING', handNumber: 1, dealer: 'N', vulnerability: 'None', turn: 'N' };
+assert.equal(deriveRoomLogEvents(bridgeWait, bridgeDeal).length, 1);
+assert.match(deriveRoomLogEvents(bridgeWait, bridgeDeal)[0], /Hand #1 dealt/);
+
+const bridgeBid = { ...bridgeDeal, bids: [{ seat: 'N', type: 'BID', level: 1, denom: 'S' }], turn: 'E' };
+assert.match(deriveRoomLogEvents(bridgeDeal, bridgeBid)[0], /Anika bids 1♠/);
+
+const bridgeContract = {
+  ...bridgeBid,
+  phase: 'PLAYING',
+  contract: { level: 1, denom: 'S', declarer: 'N', dummy: 'S', doubled: false, redoubled: false },
+  turn: 'E'
+};
+assert.equal(deriveRoomLogEvents(bridgeBid, bridgeContract).length, 1);
+assert.match(deriveRoomLogEvents(bridgeBid, bridgeContract)[0], /Contract: 1♠ by Anika/);
+
+const bridgeTrick = {
+  ...bridgeContract,
+  tricksWon: { NS: 1, EW: 0 },
+  lastTrick: { winner: 'N', cards: [{ seat: 'E', card: { suit: 'S', rank: '4' } }] }
+};
+assert.match(deriveRoomLogEvents(bridgeContract, bridgeTrick)[0], /Anika wins the trick \(1-0\)/);
+
+const heartsPass = { gameType: 'HEARTS', phase: 'PASSING', handNumber: 1, passDir: 'LEFT', seats: seats4, heartsBroken: false, handPoints: { N: 0, E: 0, S: 0, W: 0 } };
+const heartsPlay = { ...heartsPass, phase: 'PLAYING', turn: 'S' };
+assert.match(deriveRoomLogEvents(heartsPass, heartsPlay)[0], /Cards passed \(LEFT\)\. PK leads 2♣/);
+
+const heartsBreak = { ...heartsPlay, heartsBroken: true, currentTrick: [{ seat: 'S', card: { suit: 'H', rank: '2' } }] };
+assert.match(deriveRoomLogEvents(heartsPlay, heartsBreak)[0], /PK broke Hearts/);
+
+const heartsTrick = {
+  ...heartsBreak,
+  handPoints: { N: 0, E: 0, S: 3, W: 0 },
+  lastTrick: { winner: 'S', cards: [{ seat: 'S', card: { suit: 'H', rank: '2' } }] }
+};
+assert.match(deriveRoomLogEvents(heartsBreak, heartsTrick)[0], /PK wins the trick \(\+3 pts\)/);
+
+// Seat swap event
+const swappedSeats = { ...seats4, N: seats4.S, S: seats4.N };
+assert.match(deriveRoomLogEvents(bridgeWait, { ...bridgeWait, seats: swappedSeats })[0], /Swapped N \(Anika\) ↔ S \(PK\)/);
+
+// Mock localStorage to verify 24h TTL pruning
+const store = new Map();
+globalThis.localStorage = {
+  get length() { return store.size; },
+  key: (i) => [...store.keys()][i] ?? null,
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k)
+};
+saveRoomLogs('111111', ['fresh line']);
+store.set(`${LOG_KEY_PREFIX}222222`, JSON.stringify({ updatedAt: Date.now() - 25 * 60 * 60 * 1000, lines: ['old line'] }));
+store.set(`${LOG_KEY_PREFIX}bad`, 'not-json');
+store.set('bridgeonnet_player_name', 'PK');
+const pruned = pruneExpiredRoomLogs(24 * 60 * 60 * 1000);
+assert.equal(pruned, 2);
+assert.deepEqual(loadRoomLogs('111111'), ['fresh line']);
+assert.equal(store.get('bridgeonnet_player_name'), 'PK');
+delete globalThis.localStorage;
+
+console.log('All Bridge Engine + SW + PWA + Local Log checks passed!');
