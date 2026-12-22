@@ -40,7 +40,7 @@ body {
 
 .classic-card-back::before {
   content: '♣';
-  font-size: 16px;
+  font-size: clamp(12px, 3vw, 16px);
   color: rgba(186, 230, 253, 0.55);
   line-height: 1;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -48,9 +48,9 @@ body {
 
 .classic-card-back::after {
   content: 'BRIDGE';
-  font-size: 6px;
+  font-size: clamp(5px, 1.3vw, 6px);
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: rgba(254, 240, 138, 0.72);
   margin-top: 2px;
 }
@@ -71,6 +71,31 @@ body {
   border-radius: 2px;
 }
 
+/* Bray (Hearts) Card Back Theme — distinct crimson/burgundy ornamental back */
+#game-view[data-game='HEARTS'] .classic-card-back {
+  background: linear-gradient(145deg, #b91c1c 0%, #881337 55%, #5c0c24 100%);
+  box-shadow: -2px 2px 6px rgba(0, 0, 0, 0.5), inset 0 0 0 2px #4c0519;
+}
+
+#game-view[data-game='HEARTS'] .classic-card-back::before {
+  content: '♥';
+  color: rgba(254, 205, 211, 0.72);
+}
+
+#game-view[data-game='HEARTS'] .classic-card-back::after {
+  content: 'BRAY';
+  color: rgba(254, 240, 138, 0.78);
+}
+
+#game-view[data-game='HEARTS'] .classic-card-back-side {
+  background: linear-gradient(90deg, #b91c1c 0%, #881337 55%, #5c0c24 100%);
+  box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.48), inset 0 0 0 1.5px #4c0519;
+}
+
+#game-view[data-game='HEARTS'] .classic-card-back-side::after {
+  border-color: rgba(254, 205, 211, 0.35);
+}
+
 /* Sideways Revealed Dummy Card (Warm Off-White Gradient & Crisp Border) */
 .classic-card-side {
   background: linear-gradient(180deg, #fcfbf8 0%, #ebe7df 100%);
@@ -87,6 +112,13 @@ body {
   border-radius: 7px;
   overflow: hidden;
   transition: transform 0.15s cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 0.15s ease, filter 0.15s ease, margin 0.28s ease-out;
+}
+
+/* Subtle danger tint on Queen of Spades in Bray/Hearts mode */
+.classic-card-danger-queen {
+  background: linear-gradient(180deg, #fdf2f8 0%, #fcfbf8 42%, #ffe4e6 100%);
+  border-color: #be123c;
+  box-shadow: -2px 3px 7px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(244, 63, 94, 0.45);
 }
 
 .classic-card.playable {
@@ -172,6 +204,54 @@ body {
   margin-right: auto;
 }
 
+#stage-bidding .bid-cell,
+#stage-bidding .glossy-green-btn {
+  container-type: size;
+}
+
+#stage-bidding .bid-cell-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+  font-size: clamp(20px, 6.2vw, 30px);
+  font-size: min(76cqh, 52cqw);
+}
+
+#stage-bidding .bid-cell-nt .bid-cell-content {
+  gap: 0.04em;
+  font-size: clamp(16px, 4.8vw, 26px);
+  font-size: min(68cqh, 40cqw);
+}
+
+#stage-bidding .bid-cell-level {
+  line-height: 0.9;
+}
+
+#stage-bidding .bid-cell-suit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9em;
+  line-height: 1;
+}
+
+#stage-bidding .bid-cell-nt-label {
+  font-size: 0.8em;
+  letter-spacing: -0.05em;
+  line-height: 0.9;
+}
+
+#stage-bidding .bid-action-label {
+  display: inline-block;
+  white-space: nowrap;
+  line-height: 1;
+  font-size: clamp(13px, 3.6vw, 20px);
+  font-size: min(54cqh, 14.2cqw);
+}
+
 /* Mobile Phones (<= 480px) */
 @media (max-width: 480px) {
   #stage-bidding {
@@ -179,51 +259,45 @@ body {
     gap: 5px;
   }
   #stage-bidding .bid-cell {
-    height: 36px;
-    font-size: 14px;
+    height: 40px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 36px;
-    font-size: 11px;
+    height: 38px;
   }
 }
 
-/* Compact vertical fallback on short phones so South's own cards are never covered */
+/* Compact vertical fallback on short phones so South's HUD & cards are never covered */
 @media (max-width: 480px) and (max-height: 685px) {
   #stage-bidding {
     gap: 4px;
   }
   #stage-bidding .bid-cell {
-    height: 40px;
-    font-size: 13px;
+    height: 33px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 31px;
-    font-size: 10px;
+    height: 32px;
   }
   #stage-bidding #bidding-history-rows {
     max-height: 64px;
   }
 }
 
-/* Small Tablets & Large Phones (481px - 1024px) */
-@media (min-width: 481px) and (max-width: 1024px) {
+/* Small Tablets & Large Phones (481px - 1023px) */
+@media (min-width: 481px) and (max-width: 1023px) {
   #stage-bidding {
     max-width: min(94vw, 580px);
     gap: 6px;
   }
   #stage-bidding .bid-cell {
-    height: 42px;
-    font-size: 16px;
+    height: 46px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 42px;
-    font-size: 13px;
+    height: 44px;
   }
 }
 
-/* Laptops & Desktop Monitors (>= 1025px) */
-@media (min-width: 1025px) {
+/* Laptops & Desktop Monitors (>= 1024px) */
+@media (min-width: 1024px) {
   #stage-bidding {
     max-width: 600px;
     gap: 6px;
@@ -232,12 +306,10 @@ body {
     padding: 5px 8px;
   }
   #stage-bidding .bid-cell {
-    height: 38px;
-    font-size: 15px;
+    height: 42px;
   }
   #stage-bidding .glossy-green-btn {
-    height: 38px;
-    font-size: 12px;
+    height: 40px;
   }
   #game-view[data-phase='BIDDING'] #hand-container-N {
     height: 50px !important;
@@ -349,6 +421,48 @@ body {
   0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.85); }
   70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
   100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+}
+
+@keyframes trick-slide-N {
+  from { opacity: 0; transform: translateY(-28px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes trick-slide-S {
+  from { opacity: 0; transform: translateY(28px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes trick-slide-W {
+  from { opacity: 0; transform: translateX(-28px) scale(0.92); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes trick-slide-E {
+  from { opacity: 0; transform: translateX(28px) scale(0.92); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.trick-in-N { animation: trick-slide-N 0.22s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.trick-in-S { animation: trick-slide-S 0.22s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.trick-in-W { animation: trick-slide-W 0.22s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.trick-in-E { animation: trick-slide-E 0.22s cubic-bezier(0.2, 0.85, 0.25, 1); }
+
+@keyframes winner-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px #facc15, 0 0 12px rgba(250, 204, 21, 0.65); }
+  50% { box-shadow: 0 0 0 3px #fde047, 0 0 20px rgba(250, 204, 21, 0.95); }
+}
+.trick-winner-card {
+  border-radius: 7px;
+  box-shadow: 0 0 0 2px #facc15, 0 0 10px rgba(250, 204, 21, 0.5);
+}
+.trick-winner-pulse {
+  border-radius: 7px;
+  animation: winner-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes pass-slot-pop {
+  from { opacity: 0; transform: scale(0.84) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.pass-slot-filled {
+  animation: pass-slot-pop 0.18s cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
 ::-webkit-scrollbar {

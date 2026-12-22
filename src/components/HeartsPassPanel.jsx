@@ -1,6 +1,7 @@
 import React from 'react';
-import { SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
-import { HEARTS_PASS_LABELS } from '../engine/heartsEngine';
+import { SUIT_COLORS } from '../engine/bridgeEngine';
+import { HEARTS_PASS_LABELS, isQueenOfSpades } from '../engine/heartsEngine';
+import SuitIcon, { getCardAriaLabel } from './SuitIcon';
 
 const PASS_ARROW = {
   LEFT: '←',
@@ -15,6 +16,7 @@ export default function HeartsPassPanel({
   submittedSeats = {},
   seats = {},
   isSpectator = false,
+  onRemoveCard,
   onSubmitPass
 }) {
   const label = HEARTS_PASS_LABELS[passDir] || 'Pass 3 Cards';
@@ -35,10 +37,12 @@ export default function HeartsPassPanel({
           ? 'Players are selecting 3 cards to pass...'
           : hasSubmitted
             ? 'Cards locked! Waiting for other players...'
-            : `Select 3 cards from your hand (${selectedCards.length}/3)`}
+            : selectedCards.length > 0
+              ? `Select 3 cards (${selectedCards.length}/3) — tap a slot to remove`
+              : `Select 3 cards from your hand (0/3)`}
       </p>
 
-      {/* 3 Selected Card Preview Slots */}
+      {/* 3 Selected Card Preview Slots (tap to unselect before submitting) */}
       {!isSpectator && (
         <div className="flex items-center justify-center gap-2.5 sm:gap-3.5 mb-2.5">
           {[0, 1, 2].map((idx) => {
@@ -54,16 +58,36 @@ export default function HeartsPassPanel({
               );
             }
             const colorCls = SUIT_COLORS[c.suit] || 'text-slate-950';
+            const canRemove = !hasSubmitted && Boolean(onRemoveCard);
+            const isDanger = isQueenOfSpades(c);
+            const Tag = canRemove ? 'button' : 'div';
             return (
-              <div
+              <Tag
                 key={`${c.suit}-${c.rank}`}
-                className={`w-12 h-14 sm:w-14 sm:h-16 rounded-lg bg-[#fcfbf8] border-2 ${
-                  hasSubmitted ? 'border-emerald-400' : 'border-amber-400'
-                } shadow flex flex-col items-center justify-center leading-none`}
+                type={canRemove ? 'button' : undefined}
+                aria-label={canRemove ? `Remove ${getCardAriaLabel(c, { isHearts: true })} from pass` : getCardAriaLabel(c, { isHearts: true })}
+                onClick={canRemove ? () => onRemoveCard(c) : undefined}
+                className={`pass-slot-filled relative w-12 h-14 sm:w-14 sm:h-16 rounded-lg ${
+                  isDanger ? 'bg-gradient-to-b from-fuchsia-50 via-[#fcfbf8] to-rose-100' : 'bg-[#fcfbf8]'
+                } border-2 ${
+                  hasSubmitted ? 'border-emerald-400' : isDanger ? 'border-rose-500' : 'border-amber-400'
+                } shadow flex flex-col items-center justify-center leading-none gap-0.5 ${
+                  canRemove ? 'cursor-pointer hover:scale-105 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300' : ''
+                }`}
               >
+                {canRemove && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black leading-none flex items-center justify-center shadow"
+                  >
+                    ×
+                  </span>
+                )}
                 <span className={`text-base sm:text-lg font-black ${colorCls}`}>{c.rank}</span>
-                <span className={`text-base sm:text-lg ${colorCls}`}>{SUIT_SYMBOLS[c.suit]}</span>
-              </div>
+                <span className={`text-sm sm:text-base flex items-center justify-center ${colorCls}`}>
+                  <SuitIcon suit={c.suit} />
+                </span>
+              </Tag>
             );
           })}
         </div>

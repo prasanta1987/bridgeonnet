@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { BID_DENOMS, SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import SuitIcon from './SuitIcon';
 
 // Row-major order matching Classic Mobile UI: Clubs, Diamonds, Hearts, Spades, NT
 const ROW_DENOMS = ['C', 'D', 'H', 'S', 'NT'];
@@ -103,24 +104,29 @@ export default function BiddingBox({
     for (let lvl = 1; lvl <= 7; lvl++) {
       const rankIdx = (lvl - 1) * 5 + BID_DENOMS.indexOf(denom);
       const disabled = !myTurn || rankIdx <= lastBidIndex;
+      const isNT = denom === 'NT';
       cells.push(
         <button
           key={`${lvl}-${denom}`}
+          type="button"
           disabled={disabled}
+          aria-label={`${lvl} ${isNT ? 'No Trump' : denom}`}
           onClick={() => {
             if (!disabled) onBid({ type: 'BID', level: lvl, denom });
           }}
-          className={`bid-cell ${ROW_CELL_CLASSES[denom]} flex items-center justify-center gap-0.5 sm:gap-1 leading-none`}
+          className={`bid-cell ${ROW_CELL_CLASSES[denom]} ${isNT ? 'bid-cell-nt' : ''} flex items-center justify-center leading-none px-0.5`}
         >
-          <span className="text-[20px] sm:text-[18px] font-black text-slate-900">{lvl}</span>
-          <span
-            className={`${
-              denom === 'NT'
-                ? 'text-[20px] sm:text-[16px] sm:tracking-tight font-black'
-                : 'text-[24px] sm:text-[22px] leading-none'
-            } ${SUIT_COLORS[denom]}`}
-          >
-            {SUIT_SYMBOLS[denom]}
+          <span className="bid-cell-content">
+            <span className="bid-cell-level font-black text-slate-900">{lvl}</span>
+            {isNT ? (
+              <span className={`bid-cell-nt-label font-black ${SUIT_COLORS[denom]}`}>
+                {SUIT_SYMBOLS[denom]}
+              </span>
+            ) : (
+              <span className={`bid-cell-suit ${SUIT_COLORS[denom]}`}>
+                <SuitIcon suit={denom} />
+              </span>
+            )}
           </span>
         </button>
       );
@@ -135,7 +141,7 @@ export default function BiddingBox({
           {myTurn && (
             <div
               id="bidding-you-badge"
-              className="hidden sm:flex md:hidden lg:flex absolute -top-5 right-[8%] flex-col items-center leading-none"
+              className="hidden sm:flex absolute -top-5 right-[8%] flex-col items-center leading-none"
             >
               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black shadow">You</span>
               <span className="text-amber-400 text-[10px] -mt-0.5">▼</span>
@@ -184,7 +190,7 @@ export default function BiddingBox({
                     const isBeforeDealer = rIdx === 0 && cIdx < auctionRows.startCol;
                     const isActiveCell = rIdx === auctionRows.activeRow && cIdx === auctionRows.activeCol;
                     return (
-                      <div key={cIdx} className="leading-tight py-0.2">
+                      <div key={cIdx} className="leading-tight py-0.5">
                         {isBeforeDealer ? (
                           <span className="text-stone-600">·</span>
                         ) : (
@@ -211,27 +217,30 @@ export default function BiddingBox({
       <div className="wood-panel rounded-xl p-1 sm:p-1.5 grid grid-cols-3 gap-1.5">
         <button
           id="btn-bid-redouble"
+          type="button"
           disabled={!myTurn || !canRedouble}
           onClick={() => onBid({ type: 'REDOUBLE' })}
-          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase"
+          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase px-1"
         >
-          REDOUBLE
+          <span className="bid-action-label">REDOUBLE</span>
         </button>
         <button
           id="btn-bid-double"
+          type="button"
           disabled={!myTurn || !canDouble}
           onClick={() => onBid({ type: 'DOUBLE' })}
-          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase"
+          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase px-1"
         >
-          DOUBLE
+          <span className="bid-action-label">DOUBLE</span>
         </button>
         <button
           id="btn-bid-pass"
+          type="button"
           disabled={!myTurn}
           onClick={() => onBid({ type: 'PASS' })}
-          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase"
+          className="glossy-green-btn rounded-lg font-black tracking-tight uppercase px-1"
         >
-          PASS
+          <span className="bid-action-label">PASS</span>
         </button>
       </div>
     </div>

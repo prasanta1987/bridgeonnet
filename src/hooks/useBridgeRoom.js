@@ -20,7 +20,6 @@ import {
   appendLog,
   BOT_NAMES,
   calculateBridgeScore,
-  canonicalToVisual,
   chooseBotBid,
   chooseBotCard,
   createSortedHands,
@@ -32,7 +31,6 @@ import {
   nextSeat,
   normArr,
   normalizeRoomCode,
-  partnershipOf,
   SEATS,
   SUIT_SYMBOLS,
   visualToCanonical,
@@ -50,10 +48,14 @@ import {
   isHeartsCardPlayable,
   resolveHeartsPass
 } from '../engine/heartsEngine';
+import {
+  buildRoomViewState,
+  computeGameHint,
+  ROOM_TTL_MS,
+  SOLO_UID,
+  STORAGE_NAME_KEY
+} from './bridgeRoomViewState';
 
-const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
-const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
-const SOLO_UID = 'solo_local_user';
 let authInitPromise = null;
 
 function ensureAnonymousSignIn() {
@@ -1268,62 +1270,9 @@ export function useBridgeRoom(onToast) {
   }, [myUid, submitPlayCard]);
 
   const getHint = useCallback(() => {
-    const room = roomDataRef.current;
-    if (!room) return;
     const activeUid = isSoloRef.current ? SOLO_UID : myUid;
-    const mySeat = findMySeat(room.seats, activeUid);
-    if (!mySeat) {
-      onToast?.('Join a seat to receive hints');
-      return;
-    }
-
-    if (room.gameType === 'HEARTS') {
-      if (room.phase === 'PASSING') {
-        const picked = chooseHeartsPassCards(room.hands?.[mySeat]);
-        onToast?.(`Pass Hint: ${picked.map((c) => `${c.rank}${SUIT_SYMBOLS[c.suit]}`).join(' ')}`);
-        return;
-      }
-      if (room.phase === 'PLAYING') {
-        if (room.turn !== mySeat) {
-          onToast?.('Wait for your turn to play');
-          return;
-        }
-        const card = chooseHeartsBotCard(room, mySeat);
-        if (card) onToast?.(`Suggested Play: ${card.rank}${SUIT_SYMBOLS[card.suit]}`);
-        return;
-      }
-      onToast?.('Deal cards to start playing Bray');
-      return;
-    }
-
-    if (room.phase === 'BIDDING') {
-      if (room.turn !== mySeat) {
-        onToast?.('Wait for your turn to bid');
-        return;
-      }
-      const suggestion = chooseBotBid(room, mySeat);
-      onToast?.(`Suggested Bid: ${formatBidShort(suggestion)}`);
-      return;
-    }
-
-    if (room.phase === 'PLAYING' || room.phase === 'DUMMY') {
-      const activeSeat = room.turn;
-      const canAct =
-        (activeSeat === mySeat && room.contract?.dummy !== mySeat) ||
-        (activeSeat === room.contract?.dummy && room.contract?.declarer === mySeat);
-      if (!canAct) {
-        onToast?.('Wait for your turn to play');
-        return;
-      }
-      const card = chooseBotCard(room, activeSeat);
-      if (card) {
-        const prefix = activeSeat === room.contract?.dummy ? 'Dummy Play' : 'Suggested Play';
-        onToast?.(`${prefix}: ${card.rank}${SUIT_SYMBOLS[card.suit]}`);
-      }
-      return;
-    }
-
-    onToast?.('Deal cards to start bidding');
+    const message = computeGameHint(roomDataRef.current, activeUid);
+    if (message) onToast?.(message);
   }, [myUid, onToast]);
 
   const joinRoomRef = useRef(joinRoom);
@@ -1365,241 +1314,10 @@ export function useBridgeRoom(onToast) {
     };
   }, [cleanupRoomListeners]);
 
-  const viewState = useMemo(() => {
-    if (!roomData) return null;
-    const activeUid = isSolo ? SOLO_UID : myUid;
-    const seats = roomData.seats || {};
-    const mySeat = findMySeat(seats, activeUid);
-    const perspectiveSeat = mySeat || 'S';
-    const isSpectator = !mySeat;
-    const voiceStates = roomData.voiceStates || {};
-    const presence = roomData.presence || {};
-
-    const rotatedSeats = {};
-    const rotatedHands = {};
-    SEATS.forEach(vSeat => {
-      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
-      const sInfo = seats[cSeat] || null;
-      if (sInfo) {
-        const vs = sInfo.uid ? voiceStates[sInfo.uid] : null;
-        const voiceStatus = sInfo.isBot ? 'off' : vs?.connected ? (vs.muted ? 'muted' : 'live') : 'off';
-        const isUserOnline = isSolo || sInfo.isBot ? true : Boolean(presence[sInfo.uid]);
-        rotatedSeats[vSeat] = { ...sInfo, voice: voiceStatus, online: isUserOnline };
-      } else {
-        rotatedSeats[vSeat] = null;
-      }
-      rotatedHands[vSeat] = normArr(roomData.hands?.[cSeat]);
-    });
-
-    const rawContract = roomData.contract || null;
-    const rotatedContract = rawContract
-      ? {
-          ...rawContract,
-          declarer: canonicalToVisual(rawContract.declarer, perspectiveSeat),
-          dummy: canonicalToVisual(rawContract.dummy, perspectiveSeat)
-        }
-      : null;
-
-    const rotatedTrick = normArr(roomData.currentTrick).map(t => ({
-      seat: canonicalToVisual(t.seat, perspectiveSeat),
-      card: t.card
-    }));
-
-    const rotatedLastTrick = roomData.lastTrick?.cards
-      ? {
-          winner: canonicalToVisual(roomData.lastTrick.winner, perspectiveSeat),
-          cards: normArr(roomData.lastTrick.cards).map(t => ({
-            seat: canonicalToVisual(t.seat, perspectiveSeat),
-            card: t.card
-          }))
-        }
-      : null;
-
-    const flipTeams = partnershipOf(perspectiveSeat) === 'EW';
-    const rawTricks = roomData.tricksWon || { NS: 0, EW: 0 };
-    const rotatedTricks = flipTeams
-      ? { NS: rawTricks.EW || 0, EW: rawTricks.NS || 0 }
-      : { NS: rawTricks.NS || 0, EW: rawTricks.EW || 0 };
-
-    const rawScores = roomData.scores || { NS: 0, EW: 0 };
-    const rotatedScores = flipTeams
-      ? { NS: rawScores.EW || 0, EW: rawScores.NS || 0 }
-      : { NS: rawScores.NS || 0, EW: rawScores.EW || 0 };
-
-    let rotatedVuln = roomData.vulnerability || 'None';
-    if (flipTeams) {
-      if (rotatedVuln === 'NS') rotatedVuln = 'EW';
-      else if (rotatedVuln === 'EW') rotatedVuln = 'NS';
-    }
-
-    const auction = analyzeBidding(roomData.bids);
-    const rotatedLastBids = {};
-    SEATS.forEach(vSeat => {
-      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
-      rotatedLastBids[vSeat] = auction.lastBySeat[cSeat] || '—';
-    });
-
-    const rotatedTurn = canonicalToVisual(roomData.turn, perspectiveSeat);
-    const canDouble =
-      !isSpectator &&
-      roomData.phase === 'BIDDING' &&
-      roomData.turn === mySeat &&
-      isBidLegal({ type: 'DOUBLE' }, mySeat, auction);
-    const canRedouble =
-      !isSpectator &&
-      roomData.phase === 'BIDDING' &&
-      roomData.turn === mySeat &&
-      isBidLegal({ type: 'REDOUBLE' }, mySeat, auction);
-
-    const gameType = roomData.gameType === 'HEARTS' ? 'HEARTS' : 'BRIDGE';
-    const rawHandPoints = roomData.handPoints || {};
-    const rawTricksTaken = roomData.tricksTaken || {};
-    const rawPassSubs = roomData.passSubmissions || {};
-    const rotatedHandPoints = {};
-    const rotatedTricksTaken = {};
-    const rotatedHeartsScores = {};
-    const rotatedPassSubmittedSeats = {};
-
-    SEATS.forEach((vSeat) => {
-      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
-      rotatedHandPoints[vSeat] = rawHandPoints[cSeat] || 0;
-      rotatedTricksTaken[vSeat] = rawTricksTaken[cSeat] || 0;
-      rotatedHeartsScores[vSeat] = roomData.scores?.[cSeat] || 0;
-      rotatedPassSubmittedSeats[vSeat] = normArr(rawPassSubs[cSeat]).length === 3;
-    });
-
-    let turnBannerText = '';
-    if (gameType === 'HEARTS' && roomData.phase === 'PLAYING') {
-      if (rotatedTrick.length === 4) {
-        turnBannerText = 'Trick complete...';
-      } else {
-        const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
-        const leadSuit = rotatedTrick[0]?.card?.suit;
-        const totalTricks = SEATS.reduce((sum, s) => sum + (rawTricksTaken[s] || 0), 0);
-        const prefix =
-          !isSpectator && rotatedTurn === 'S'
-            ? totalTricks === 0 && rotatedTrick.length === 0
-              ? 'Your Turn — Lead 2♣'
-              : 'Your Turn'
-            : `Turn: ${turnName}`;
-        turnBannerText = leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead card`;
-      }
-    } else if (roomData.phase === 'PLAYING' || roomData.phase === 'DUMMY') {
-      if (rotatedTrick.length === 4) {
-        turnBannerText = 'Trick complete...';
-      } else {
-        const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
-        const leadSuit = rotatedTrick[0]?.card?.suit;
-        const isDummyTurn = Boolean(rotatedContract && rotatedTurn === rotatedContract.dummy);
-        const isOpeningLead =
-          (rawTricks.NS || 0) + (rawTricks.EW || 0) === 0 && rotatedTrick.length === 0;
-        const declarerName = rotatedContract
-          ? rotatedSeats[rotatedContract.declarer]?.name || rotatedContract.declarer
-          : '';
-        const isYouActing =
-          !isSpectator &&
-          ((rotatedTurn === 'S' && rotatedContract?.dummy !== 'S') ||
-            (isDummyTurn && rotatedContract?.declarer === 'S'));
-
-        let prefix;
-        if (isDummyTurn && rotatedContract?.declarer === 'S') {
-          prefix = `Your Turn (Play Dummy: ${turnName})`;
-        } else if (!isSpectator && rotatedTurn === 'S' && rotatedContract?.dummy === 'S') {
-          prefix = `Dummy Turn (${declarerName} plays your hand)`;
-        } else if (isYouActing) {
-          prefix = isOpeningLead ? `Opening Lead (LHO of ${declarerName}): Your Turn` : 'Your Turn';
-        } else {
-          const actorLabel = isDummyTurn ? `${turnName} (Dummy)` : turnName;
-          prefix = isOpeningLead
-            ? `Opening Lead (LHO of ${declarerName}): ${actorLabel}`
-            : `Turn: ${actorLabel}`;
-        }
-
-        turnBannerText = leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead any card`;
-      }
-    }
-
-    let rotatedSummary = roomData.lastHandSummary || null;
-    if (gameType === 'HEARTS' && rotatedSummary) {
-      const rotatedDelta = {};
-      const rotatedCumul = {};
-      SEATS.forEach((vSeat) => {
-        const cSeat = visualToCanonical(vSeat, perspectiveSeat);
-        rotatedDelta[vSeat] = rotatedSummary.deltaBySeat?.[cSeat] ?? 0;
-        rotatedCumul[vSeat] = rotatedSummary.cumulativeBySeat?.[cSeat] ?? 0;
-      });
-      rotatedSummary = {
-        ...rotatedSummary,
-        shotMoonBy: rotatedSummary.shotMoonBy ? canonicalToVisual(rotatedSummary.shotMoonBy, perspectiveSeat) : null,
-        winnerSeat: rotatedSummary.winnerSeat ? canonicalToVisual(rotatedSummary.winnerSeat, perspectiveSeat) : null,
-        deltaBySeat: rotatedDelta,
-        cumulativeBySeat: rotatedCumul
-      };
-    } else if (rotatedSummary?.breakdown) {
-      const bd = rotatedSummary.breakdown;
-      const flipPair = (arr) => (flipTeams ? [arr?.[1] || 0, arr?.[0] || 0] : [arr?.[0] || 0, arr?.[1] || 0]);
-      const visDecl = canonicalToVisual(bd.declarerSeat, perspectiveSeat);
-      const vulTag = bd.isVul ? 'Vul' : 'Non-Vul';
-      const diffTag = bd.diff === 0 ? 'Made' : bd.diff > 0 ? `+${bd.diff}` : `${bd.diff}`;
-      rotatedSummary = {
-        ...rotatedSummary,
-        breakdown: {
-          ...bd,
-          declarerSeat: visDecl,
-          headerText: `Contract: ${bd.contractStr} ${visDecl} (${vulTag}) — ${bd.taken} Tricks (${diffTag})`,
-          trickScore: flipPair(bd.trickScore),
-          overtricks: flipPair(bd.overtricks),
-          gameBonus: flipPair(bd.gameBonus),
-          slamBonus: flipPair(bd.slamBonus),
-          doubleBonus: flipPair(bd.doubleBonus),
-          undertricks: flipPair(bd.undertricks),
-          boardScore: flipPair(bd.boardScore),
-          cumulativeScore: [rotatedScores.NS, rotatedScores.EW]
-        }
-      };
-    }
-
-    const rotatedBids = normArr(roomData.bids).map((b) => ({
-      ...b,
-      seat: canonicalToVisual(b.seat, perspectiveSeat),
-      label: formatBidShort(b)
-    }));
-
-    return {
-      roomCode: roomId,
-      gameType,
-      isHost: isSolo || roomData.hostUid === activeUid,
-      phase: roomData.phase || 'WAITING',
-      isSpectator,
-      dealer: canonicalToVisual(roomData.dealer || 'N', perspectiveSeat),
-      vulnerability: rotatedVuln,
-      turn: rotatedTurn,
-      dummyRevealed: Boolean(roomData.dummyRevealed),
-      seats: rotatedSeats,
-      contract: rotatedContract,
-      hands: rotatedHands,
-      currentTrick: rotatedTrick,
-      lastTrick: rotatedLastTrick,
-      tricksWon: rotatedTricks,
-      tricksTaken: rotatedTricksTaken,
-      handPoints: rotatedHandPoints,
-      heartsBroken: Boolean(roomData.heartsBroken),
-      passDir: roomData.passDir || 'LEFT',
-      passSubmitted: Boolean(!isSpectator && normArr(rawPassSubs[mySeat]).length === 3),
-      submittedPassCards: !isSpectator ? normArr(rawPassSubs[mySeat]) : [],
-      passSubmittedSeats: rotatedPassSubmittedSeats,
-      scores: gameType === 'HEARTS' ? rotatedHeartsScores : rotatedScores,
-      lastBidIndex: auction.highestIdx,
-      lastBidsBySeat: rotatedLastBids,
-      bids: rotatedBids,
-      canDouble,
-      canRedouble,
-      turnBannerText,
-      lastHandSummary: rotatedSummary,
-      logs: normArr(roomData.logs),
-      voiceStates
-    };
-  }, [isSolo, myUid, roomData, roomId]);
+  const viewState = useMemo(
+    () => buildRoomViewState({ roomData, roomId, isSolo, myUid }),
+    [isSolo, myUid, roomData, roomId]
+  );
 
   return {
     myUid,

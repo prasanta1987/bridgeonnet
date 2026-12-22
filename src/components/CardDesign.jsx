@@ -1,11 +1,12 @@
 import React from 'react';
-import { SUIT_COLORS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import { SUIT_COLORS } from '../engine/bridgeEngine';
+import SuitIcon, { getCardAriaLabel } from './SuitIcon';
 
 /**
- * Face-down ornamental playing card back.
+ * Face-down ornamental playing card back (styled dynamically via data-game="BRIDGE"|"HEARTS").
  */
 export function CardBack({ sizeCls, style }) {
-  return <div className={`classic-card-back ${sizeCls} flex-shrink-0`} style={style} />;
+  return <div className={`classic-card-back ${sizeCls} flex-shrink-0`} style={style} aria-hidden="true" />;
 }
 
 /**
@@ -18,7 +19,9 @@ export function SideCardDesign({
   sizeCls,
   interactiveCls,
   style,
-  onClick
+  onClick,
+  ariaLabel,
+  ariaPressed
 }) {
   const colorCls = SUIT_COLORS[card.suit] || 'text-slate-950';
   const isTen = card.rank === '10';
@@ -28,109 +31,166 @@ export function SideCardDesign({
     : 'classic-card-side-right rounded-r-none rounded-l-[4px] border-r-0';
   const rotCls = isWest ? 'rotate-90' : '-rotate-90';
 
-  const stripSuitCls = shrunk ? 'text-[12px] sm:text-[14px]' : 'text-[14px] sm:text-[16px]';
+  const stripSuitCls = shrunk
+    ? 'text-[10px] sm:text-[12px] lg:text-[13px]'
+    : 'text-[12px] sm:text-[14px] lg:text-[15px]';
   const stripRankCls = shrunk
     ? isTen
-      ? 'text-[11px] sm:text-[13px] tracking-tighter'
-      : 'text-[12px] sm:text-[14px]'
+      ? 'text-[10px] sm:text-[12px] lg:text-[13px] tracking-tighter'
+      : 'text-[11px] sm:text-[13px] lg:text-[14px]'
     : isTen
-      ? 'text-[13px] sm:text-[15px] tracking-tighter'
-      : 'text-[14px] sm:text-[16px]';
-  const bigSuitCls = shrunk ? 'text-[22px] sm:text-[26px]' : 'text-[26px] sm:text-[32px] lg:text-[34px]';
+      ? 'text-[12px] sm:text-[14px] lg:text-[15px] tracking-tighter'
+      : 'text-[13px] sm:text-[15px] lg:text-[16px]';
+  const bigSuitCls = shrunk
+    ? 'text-[20px] sm:text-[26px] lg:text-[28px]'
+    : 'text-[25px] sm:text-[32px] lg:text-[34px]';
+
+  const Tag = onClick ? 'button' : 'div';
 
   return (
-    <div
+    <Tag
+      type={onClick ? 'button' : undefined}
+      aria-label={ariaLabel || getCardAriaLabel(card)}
+      aria-pressed={onClick && ariaPressed !== undefined ? ariaPressed : undefined}
       style={style}
       onClick={onClick}
-      className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none ${interactiveCls}`}
+      className={`classic-card-side ${sideDirCls} ${sizeCls} flex-shrink-0 relative overflow-hidden select-none appearance-none text-left p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
     >
-      {/* Top exposed corner index: suit pip locked tightly right next to rank on any device width */}
+      {/* Top exposed corner index: SVG suit pip locked tightly right next to rank on any device width */}
       <div
-        className={`relative z-10 flex items-center justify-end gap-1 sm:gap-1.5 ${
-          isWest ? 'flex-row pr-1.5 sm:pr-2 pl-1' : 'flex-row-reverse pl-1.5 sm:pl-2 pr-1'
+        className={`relative z-10 flex items-center justify-end gap-0.5 sm:gap-1 whitespace-nowrap ${
+          isWest ? 'flex-row pr-1 sm:pr-1.5 pl-0.5' : 'flex-row-reverse pl-1 sm:pl-1.5 pr-0.5'
         } pt-[2px] h-[20px] sm:h-[22px] leading-none ${colorCls}`}
       >
-        <span className={`inline-block ${rotCls} ${stripSuitCls} leading-none`}>
-          {SUIT_SYMBOLS[card.suit]}
+        <span className={`inline-flex items-center justify-center flex-shrink-0 ${rotCls} ${stripSuitCls} leading-none`}>
+          <SuitIcon suit={card.suit} />
         </span>
-        <span className={`inline-block ${rotCls} ${stripRankCls} font-black leading-none`}>
+        <span className={`inline-block flex-shrink-0 ${rotCls} ${stripRankCls} font-black leading-none`}>
           {card.rank}
         </span>
       </div>
 
       {/* Lower-center suit pip positioned clear of the top strip and hidden behind cards stacked above */}
       <div
-        className={`absolute left-1/2 top-[68%] -translate-x-1/2 -translate-y-1/2 ${rotCls} ${bigSuitCls} opacity-90 pointer-events-none leading-none ${colorCls}`}
+        className={`absolute left-1/2 top-[68%] -translate-x-1/2 -translate-y-1/2 flex items-center justify-center ${rotCls} ${bigSuitCls} opacity-90 pointer-events-none leading-none ${colorCls}`}
       >
-        {SUIT_SYMBOLS[card.suit]}
+        <SuitIcon suit={card.suit} />
       </div>
-    </div>
+    </Tag>
   );
 }
 
 /**
  * Standard upright playing card design (South, North Dummy, and Trick cards).
- * Top-left corner places the suit pip tightly directly underneath the rank;
- * lower-right watermark suit pip is enlarged and clipped cleanly via overflow-hidden.
+ * Uses inline SVG suit pips so baseline & proportions match identically across all OS fonts.
  */
 export function StandardCardDesign({
   card,
   isSouth = false,
+  isHearts = false,
   shrunk = false,
+  expanded = false,
   sizeCls,
   interactiveCls,
   style,
-  onClick
+  onClick,
+  ariaLabel,
+  ariaPressed
 }) {
   const colorCls = SUIT_COLORS[card.suit] || 'text-slate-950';
   const isTen = card.rank === '10';
-  const cardPadCls = isSouth ? 'p-1 sm:p-1.5' : 'p-1 sm:p-1.5';
+  const isDangerQueen = isHearts && card.suit === 'S' && card.rank === 'Q';
+  const cardPadCls = shrunk
+    ? 'pt-[2px] pl-[2px] pr-0.5 sm:pt-1 sm:pl-1 sm:pr-1'
+    : 'pt-[3px] pl-[3px] pr-0.5 sm:pt-1 sm:pl-1.5 sm:pr-1';
 
-  const indexWidthCls = isSouth ? 'w-5 sm:w-6' : 'w-4 sm:w-5';
+  const indexWidthCls = isSouth
+    ? shrunk
+      ? 'w-4 sm:w-5 lg:w-[22px]'
+      : expanded
+        ? 'w-5 sm:w-6 lg:w-7'
+        : 'w-[18px] sm:w-[22px] lg:w-6'
+    : shrunk
+      ? 'w-3.5 sm:w-4'
+      : 'w-4 sm:w-5';
   const rankSizeCls = isSouth
     ? shrunk
-      ? 'text-[16px] sm:text-xl'
-      : 'text-[19px] sm:text-2xl'
-    : 'text-sm sm:text-base';
+      ? 'text-[14px] sm:text-[18px] lg:text-[20px]'
+      : expanded
+        ? 'text-[19px] sm:text-[23px] lg:text-[26px]'
+        : 'text-[18px] sm:text-[21px] lg:text-[24px]'
+    : shrunk
+      ? 'text-[11px] sm:text-[13px]'
+      : expanded
+        ? 'text-[15px] sm:text-[17px]'
+        : 'text-sm sm:text-base';
   const pipSizeCls = isSouth
     ? shrunk
-      ? 'text-[14px] sm:text-lg'
-      : 'text-[16px] sm:text-xl'
-    : 'text-[13px] sm:text-base';
+      ? 'text-[11px] sm:text-[14px] lg:text-[16px]'
+      : expanded
+        ? 'text-[14px] sm:text-[17px] lg:text-[19px]'
+        : 'text-[13px] sm:text-[16px] lg:text-[17px]'
+    : shrunk
+      ? 'text-[9px] sm:text-[11px]'
+      : expanded
+        ? 'text-[12px] sm:text-[14px]'
+        : 'text-[11px] sm:text-[13px]';
 
   const watermarkSizeCls = isSouth
     ? shrunk
-      ? 'text-[42px] sm:text-[48px] lg:text-[52px]'
-      : 'text-[56px] sm:text-[62px] lg:text-[68px]'
-    : 'text-[36px] sm:text-[42px]';
-  const watermarkPosCls = 'left-1/2 top-[65%] -translate-x-1/2 -translate-y-1/2';
+      ? 'text-[30px] sm:text-[38px] lg:text-[44px]'
+      : expanded
+        ? 'text-[46px] sm:text-[54px] lg:text-[60px]'
+        : 'text-[42px] sm:text-[50px] lg:text-[56px]'
+    : shrunk
+      ? 'text-[22px] sm:text-[28px]'
+      : expanded
+        ? 'text-[34px] sm:text-[42px]'
+        : 'text-[30px] sm:text-[36px]';
+  const watermarkPosCls = 'left-1/2 top-[64%] -translate-x-1/2 -translate-y-1/2';
+
+  const dangerCls = isDangerQueen ? 'classic-card-danger-queen' : '';
+  const Tag = onClick ? 'button' : 'div';
 
   return (
-    <div
+    <Tag
+      type={onClick ? 'button' : undefined}
+      aria-label={ariaLabel || getCardAriaLabel(card, { isHearts })}
+      aria-pressed={onClick && ariaPressed !== undefined ? ariaPressed : undefined}
       style={style}
       onClick={onClick}
-      className={`classic-card ${sizeCls} flex-shrink-0 relative overflow-hidden ${cardPadCls} select-none ${interactiveCls}`}
+      className={`classic-card ${dangerCls} ${sizeCls} flex-shrink-0 relative overflow-hidden ${cardPadCls} select-none appearance-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${interactiveCls}`}
     >
-      {/* Top-left rank & suit index stacked tightly together */}
+      {/* Top-left rank & SVG suit index stacked tightly together */}
       <div className={`card-corner-index relative z-10 flex flex-col items-center ${indexWidthCls} leading-none ${colorCls}`}>
         <span
-          className={`card-corner-rank ${rankSizeCls} font-black leading-[0.88] ${
-            isTen ? 'scale-x-[0.82] tracking-tighter' : 'tracking-tighter'
+          className={`card-corner-rank ${rankSizeCls} font-black leading-[0.95] whitespace-nowrap ${
+            isTen ? 'scale-x-[0.8] tracking-tighter origin-center' : 'tracking-tighter'
           }`}
         >
           {card.rank}
         </span>
-        <span className={`card-corner-pip ${pipSizeCls} leading-[0.85] -mt-0.6 md:-mt1 md:-mt-3`}>
-          {SUIT_SYMBOLS[card.suit]}
+        <span className={`card-corner-pip ${pipSizeCls} flex items-center justify-center leading-none mt-[1px]`}>
+          <SuitIcon suit={card.suit} />
         </span>
       </div>
 
-      {/* Large centered suit icon clipped cleanly inside rounded card corners */}
+      {/* Large centered SVG suit pip clipped cleanly inside rounded card corners */}
       <div
-        className={`card-center-pip absolute ${watermarkPosCls} ${watermarkSizeCls} leading-none opacity-90 pointer-events-none ${colorCls}`}
+        className={`card-center-pip absolute ${watermarkPosCls} ${watermarkSizeCls} flex items-center justify-center leading-none opacity-90 pointer-events-none ${colorCls}`}
       >
-        {SUIT_SYMBOLS[card.suit]}
+        <SuitIcon suit={card.suit} />
       </div>
-    </div>
+
+      {/* Subtle penalty cue on Queen of Spades in Hearts/Bray mode */}
+      {isDangerQueen && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-[2px] right-[2px] px-1 rounded bg-rose-700/90 text-white text-[8px] font-black leading-[1.2] shadow pointer-events-none"
+        >
+          13
+        </span>
+      )}
+    </Tag>
   );
 }

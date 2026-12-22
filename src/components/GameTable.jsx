@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SEATS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
-import { cardId, isHeartsCardPlayable } from '../engine/heartsEngine';
+import { determineTrickWinner, SEATS, SUIT_SYMBOLS } from '../engine/bridgeEngine';
+import {
+  cardId,
+  determineHeartsTrickWinner,
+  isHeartsCardPlayable,
+  isQueenOfSpades
+} from '../engine/heartsEngine';
 import { playCardTurnSound } from '../utils/turnSound';
 import BiddingBox from './BiddingBox';
 import HeartsPassPanel from './HeartsPassPanel';
 import HeartsSummaryModal from './HeartsSummaryModal';
 import PlayingCard from './PlayingCard';
+import SuitIcon from './SuitIcon';
 import DuplicateScorecardModal from './SummaryModal';
 import VoiceRouteBadge from './VoiceRouteBadge';
 import WaitingSeatsModal from './WaitingSeatsModal';
@@ -305,6 +311,7 @@ export default function GameTable({
             key={key}
             card={card}
             faceUp
+            isHearts={isHearts}
             playable={ok}
             expanded={hasSplit && ok}
             shrunk={hasSplit && !ok}
@@ -364,6 +371,7 @@ export default function GameTable({
           key={key}
           card={card}
           faceUp={faceUp}
+          isHearts={isHearts}
           playable={!isPassSelecting && ok}
           selected={selectedForPass}
           allowSelect={isPassSelecting}
@@ -383,6 +391,16 @@ export default function GameTable({
   };
 
   const trickCardFor = (seat) => (currentTrick || []).find((t) => t.seat === seat)?.card || null;
+  const trickComplete = (currentTrick?.length || 0) === 4;
+  const winningTrickSeat =
+    currentTrick?.length > 0
+      ? isHearts
+        ? determineHeartsTrickWinner(currentTrick)
+        : contract?.denom
+          ? determineTrickWinner(currentTrick, contract.denom)
+          : null
+      : null;
+  const southHasQueenSpades = isHearts && !isSpectator && (hands?.S || []).some(isQueenOfSpades);
   const activeTurn = (s) => turn === s && phase !== 'WAITING' && phase !== 'SUMMARY';
 
   // Calculate exact Bridge trick targets for Us (NS) and Them (EW)
@@ -413,8 +431,8 @@ export default function GameTable({
         <span className="text-stone-300 font-bold">Contract:</span>
         <span className="inline-flex items-center gap-0.5 leading-none">
           <span>{contract.level}</span>
-          <span className={`${contractSuitColor} ${isNT ? 'text-[10px] sm:text-[11px] font-black' : 'text-[13px] sm:text-[14px] leading-none'}`}>
-            {SUIT_SYMBOLS[contract.denom]}
+          <span className={`${contractSuitColor} ${isNT ? 'text-[10px] sm:text-[11px] font-black' : 'text-[12px] sm:text-[13px] inline-flex items-center leading-none'}`}>
+            {isNT ? SUIT_SYMBOLS[contract.denom] : <SuitIcon suit={contract.denom} />}
           </span>
         </span>
         {(contract.redoubled || contract.doubled) && (
@@ -429,6 +447,7 @@ export default function GameTable({
     <main
       id="game-view"
       data-phase={phase}
+      data-game={gameType}
       className={`flex-1 flex flex-col ${
         phase === 'WAITING' ? 'justify-between' : 'justify-center sm:justify-between'
       } relative overflow-hidden px-0 pb-1 min-h-0 max-w-6xl w-full mx-auto`}
@@ -489,7 +508,7 @@ export default function GameTable({
         {phase !== 'WAITING' && (
           <div
             id="hand-container-N"
-            className="flex justify-center items-start h-[70px] sm:h-[86px] lg:h-[94px] pt-0.5 pb-2 w-full overflow-visible"
+            className="flex justify-center items-start h-[76px] sm:h-[90px] lg:h-[94px] pt-0.5 pb-1.5 w-full overflow-visible"
           >
             {renderHand('N')}
           </div>
@@ -503,12 +522,17 @@ export default function GameTable({
           isPlayPhase || phase === 'SUMMARY' ? 'flex justify-between' : 'grid grid-cols-12'
         } items-center relative my-0.5 min-h-0`}
       >
-        {/* Subtle Center Table Watermark (matches reference) */}
+        {/* Subtle Center Table Watermark (distinct per game mode) */}
         {isPlayPhase && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none opacity-[0.11] z-0">
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none opacity-[0.12] z-0">
             <div className="flex flex-col items-center">
-              <div className="text-3xl sm:text-5xl font-black tracking-widest text-teal-100">♠ ♥</div>
-              <div className="text-lg sm:text-2xl font-black tracking-[0.28em] text-teal-100 mt-0.5">BRIDGE</div>
+              <div className={`text-3xl sm:text-5xl font-black tracking-widest flex items-center gap-3 ${isHearts ? 'text-rose-100' : 'text-teal-100'}`}>
+                <SuitIcon suit={isHearts ? 'H' : 'S'} />
+                <SuitIcon suit={isHearts ? 'S' : 'H'} />
+              </div>
+              <div className={`text-lg sm:text-2xl font-black tracking-[0.28em] mt-1 ${isHearts ? 'text-rose-100' : 'text-teal-100'}`}>
+                {isHearts ? 'BRAY' : 'BRIDGE'}
+              </div>
             </div>
           </div>
         )}
@@ -648,6 +672,7 @@ export default function GameTable({
               submittedSeats={passSubmittedSeats}
               seats={seats}
               isSpectator={isSpectator}
+              onRemoveCard={togglePassCard}
               onSubmitPass={() => onSubmitPass?.(passSelection)}
             />
           )}
@@ -679,30 +704,42 @@ export default function GameTable({
                 style={{ width: `${trickArenaW}px`, height: `${trickArenaH}px` }}
                 className="relative max-w-full flex items-center justify-center"
               >
-                <div
-                  id="trick-slot-N"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed border-white/25 flex items-center justify-center"
-                >
-                  {trickCardFor('N') && <PlayingCard card={trickCardFor('N')} small />}
-                </div>
-                <div
-                  id="trick-slot-S"
-                  className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed border-white/25 flex items-center justify-center"
-                >
-                  {trickCardFor('S') && <PlayingCard card={trickCardFor('S')} small />}
-                </div>
-                <div
-                  id="trick-slot-W"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed border-white/25 flex items-center justify-center"
-                >
-                  {trickCardFor('W') && <PlayingCard card={trickCardFor('W')} small />}
-                </div>
-                <div
-                  id="trick-slot-E"
-                  className="absolute right-0 top-1/2 -translate-y-1/2 w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed border-white/25 flex items-center justify-center"
-                >
-                  {trickCardFor('E') && <PlayingCard card={trickCardFor('E')} small />}
-                </div>
+                {[
+                  { seat: 'N', posCls: 'top-0 left-1/2 -translate-x-1/2' },
+                  { seat: 'S', posCls: 'bottom-0 left-1/2 -translate-x-1/2' },
+                  { seat: 'W', posCls: 'left-0 top-1/2 -translate-y-1/2' },
+                  { seat: 'E', posCls: 'right-0 top-1/2 -translate-y-1/2' }
+                ].map(({ seat: slotSeat, posCls }) => {
+                  const tc = trickCardFor(slotSeat);
+                  const isWin = Boolean(tc && winningTrickSeat === slotSeat);
+                  return (
+                    <div
+                      key={slotSeat}
+                      id={`trick-slot-${slotSeat}`}
+                      className={`absolute ${posCls} w-12 h-[4.3rem] sm:w-14 sm:h-[5.1rem] rounded-lg border border-dashed ${
+                        isWin ? 'border-amber-300/80' : 'border-white/25'
+                      } flex items-center justify-center`}
+                    >
+                      {tc ? (
+                        <div
+                          key={`${slotSeat}-${tc.suit}-${tc.rank}`}
+                          className={`trick-in-${slotSeat} ${
+                            isWin ? (trickComplete ? 'trick-winner-pulse' : 'trick-winner-card') : ''
+                          }`}
+                        >
+                          <PlayingCard card={tc} isHearts={isHearts} small />
+                        </div>
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="text-[11px] font-black tracking-wider text-white/20 select-none"
+                        >
+                          {slotSeat}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {lastTrick?.cards?.length > 0 && (
@@ -935,8 +972,19 @@ export default function GameTable({
           <div className="justify-self-end">
             {phase !== 'WAITING' && isHearts ? (
               <div className="flex flex-col items-end gap-0.5">
-                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap">
-                  ♥:{' '}
+                {southHasQueenSpades && (
+                  <div
+                    title="You hold the Queen of Spades (13 penalty points)"
+                    className="bg-rose-950/90 border border-rose-400/75 rounded-full px-2 py-0.5 text-[9px] font-black text-rose-200 shadow whitespace-nowrap inline-flex items-center gap-0.5"
+                  >
+                    <span>Q</span>
+                    <SuitIcon suit="S" />
+                    <span className="text-rose-300">·13p</span>
+                  </div>
+                )}
+                <div className="bg-black/45 border border-white/15 rounded-full px-2 py-0.5 text-[10px] font-extrabold text-stone-300 shadow whitespace-nowrap inline-flex items-center gap-0.5">
+                  <SuitIcon suit="H" className="text-rose-400" />
+                  <span>:</span>
                   <strong className={heartsBroken ? 'text-rose-400' : 'text-emerald-300'}>
                     {heartsBroken ? 'Broken' : 'Safe'}
                   </strong>
@@ -958,7 +1006,7 @@ export default function GameTable({
           </div>
         </div>
         {phase !== 'WAITING' && (
-          <div id="hand-container-S" className="flex justify-center items-end h-[96px] sm:h-[116px] lg:h-[126px] pt-3.5 sm:pt-4 w-full">
+          <div id="hand-container-S" className="flex justify-center items-end h-[100px] sm:h-[118px] lg:h-[128px] pt-2.5 sm:pt-2.5 w-full">
             {renderHand('S')}
           </div>
         )}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { CardBack, SideCardDesign, StandardCardDesign } from './CardDesign';
+import { getCardAriaLabel } from './SuitIcon';
 
 export default function PlayingCard({
   card,
@@ -8,6 +9,7 @@ export default function PlayingCard({
   expanded = false,
   shrunk = false,
   isSouth = false,
+  isHearts = false,
   small = false,
   sideFace = null, // 'W' | 'E' | null — sideways edge-stacked Dummy card
   canClick = false,
@@ -34,7 +36,7 @@ export default function PlayingCard({
           : shrunk
             ? 'w-[42px] h-[76px] sm:w-[50px] sm:h-[92px] lg:w-[56px] lg:h-[100px]'
             : 'w-[54px] h-[88px] sm:w-[66px] sm:h-[106px] lg:w-[74px] lg:h-[116px]'
-        : 'w-11 h-[4.1rem] sm:w-13 sm:h-[5rem]';
+        : 'w-11 h-[4.1rem] sm:w-14 sm:h-[5rem]';
 
   if (!faceUp) {
     return <CardBack sizeCls={sizeCls} style={style} />;
@@ -59,6 +61,13 @@ export default function PlayingCard({
     onClick(card);
   };
 
+  const ariaLabel = getCardAriaLabel(card, {
+    isHearts,
+    playable: !allowSelect && playable,
+    selected,
+    allowSelect
+  });
+
   if (sideFace) {
     return (
       <SideCardDesign
@@ -68,6 +77,8 @@ export default function PlayingCard({
         sizeCls={sizeCls}
         interactiveCls={interactiveCls}
         style={style}
+        ariaLabel={ariaLabel}
+        ariaPressed={allowSelect ? selected : undefined}
         onClick={isInteractive && onClick ? handleClick : undefined}
       />
     );
@@ -77,10 +88,14 @@ export default function PlayingCard({
     <StandardCardDesign
       card={card}
       isSouth={isSouth}
+      isHearts={isHearts}
       shrunk={shrunk}
+      expanded={expanded}
       sizeCls={sizeCls}
       interactiveCls={interactiveCls}
       style={style}
+      ariaLabel={ariaLabel}
+      ariaPressed={allowSelect ? selected : undefined}
       onClick={isInteractive && onClick ? handleClick : undefined}
     />
   );
