@@ -490,3 +490,37 @@ export function formatPairNames(seatA, seatB) {
   };
   return `${clean(seatA)} & ${clean(seatB)}`;
 }
+
+/**
+ * Returns true when at least one non-bot human player is seated.
+ */
+export function hasHumanPlayers(seats) {
+  if (!seats) return false;
+  return SEATS.some((s) => Boolean(seats[s] && !seats[s].isBot && seats[s].uid));
+}
+
+/**
+ * Removes a leaving player's seat from room state; returns null if no humans remain
+ * so callers / RTDB transactions delete empty or bot-only rooms.
+ */
+export function applyPlayerLeaveToRoom(room, leavingUid) {
+  if (!room) return null;
+  room.seats = room.seats || {};
+  const seat = findMySeat(room.seats, leavingUid);
+  if (seat) {
+    room.seats[seat] = null;
+  }
+  if (!hasHumanPlayers(room.seats)) {
+    return null;
+  }
+  if (room.hostUid === leavingUid) {
+    const presence = room.presence || {};
+    const nextHuman = SEATS
+      .map((s) => room.seats[s])
+      .find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid && presence[p.uid]);
+    const anyHuman =
+      nextHuman || SEATS.map((s) => room.seats[s]).find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid);
+    if (anyHuman) room.hostUid = anyHuman.uid;
+  }
+  return room;
+}

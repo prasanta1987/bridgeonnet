@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GameTable from './components/GameTable';
 import LobbyView from './components/LobbyView';
 import Sidebar from './components/Sidebar';
@@ -86,22 +86,65 @@ export default function App() {
     getHint
   } = useBridgeRoom(showToast);
 
+  const hasOtherHumans =
+    view === 'GAME' &&
+    !isSolo &&
+    Boolean(
+      viewState?.seats &&
+        Object.values(viewState.seats).some((s) => Boolean(s?.uid && !s.isBot && s.uid !== myUid))
+    );
+
   const {
     audioPoolRef,
     vuBarRef,
+    voiceJoined,
     isMuted,
     micPermission,
     speakingByUid,
     peerStatusByUid,
     peerRouteByUid,
+    voiceStatesByUid,
     toggleMic,
     leaveVoice
   } = useWebRTCVoice({
     roomId: view === 'GAME' && !isSolo ? roomId : '',
     myUid,
-    voiceStates: viewState?.voiceStates,
+    hasOtherHumans,
     onToast: showToast
   });
+
+  const effectiveViewState = useMemo(() => {
+    if (!viewState) return null;
+    if (isSolo || !viewState.seats) return viewState;
+    const mergedSeats = {};
+    Object.entries(viewState.seats).forEach(([seatKey, seatInfo]) => {
+      if (!seatInfo) {
+        mergedSeats[seatKey] = null;
+        return;
+      }
+      if (seatInfo.isBot || !seatInfo.uid) {
+        mergedSeats[seatKey] = seatInfo;
+        return;
+      }
+      if (seatInfo.uid === myUid) {
+        mergedSeats[seatKey] = {
+          ...seatInfo,
+          voice: voiceJoined ? (isMuted ? 'muted' : 'live') : 'off'
+        };
+        return;
+      }
+      const vs = voiceStatesByUid?.[seatInfo.uid];
+      mergedSeats[seatKey] = {
+        ...seatInfo,
+        voice: vs?.connected ? (vs.muted ? 'muted' : 'live') : 'off'
+      };
+    });
+    return {
+      ...viewState,
+      seats: mergedSeats,
+      voiceStates: voiceStatesByUid
+    };
+  }, [isMuted, isSolo, myUid, viewState, voiceJoined, voiceStatesByUid]);
 
   useWakeLock(view === 'GAME');
 
@@ -294,8 +337,11 @@ export default function App() {
     };
   }, [view, roomId]);
 
-  const isPlayingWithBots =
-    view === 'GAME' && (isSolo || Object.values(viewState?.seats || {}).some((s) => Boolean(s?.isBot)));
+  const hasBots = Boolean(
+    viewState?.seats && Object.values(viewState.seats).some((s) => Boolean(s?.isBot))
+  );
+  const showLeaveButton =
+    view === 'GAME' && (isSolo || hasBots || viewState?.phase === 'WAITING');
 
   const handleRequestLeave = () => {
     setDrawerOpen(false);
@@ -439,10 +485,10 @@ export default function App() {
           </button>
         ) : null}
 
-        {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer + Leave Match when playing with bots in a room) */}
+        {/* Right: Golden Action Icons (Change Seats, Hint, Score/Log Drawer + Leave Match in Table Seats / Solo / Bot rooms) */}
         {view === 'GAME' && (
           <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-            {!isSolo && isPlayingWithBots && (
+            {!isSolo && showLeaveButton && (
               <LeaveMatchButton onClick={handleRequestLeave} compactLabel />
             )}
             <button
@@ -490,7 +536,7 @@ export default function App() {
       ) : (
         <>
           <GameTable
-            viewState={viewState}
+            viewState={effectiveViewState}
             speakingByUid={speakingByUid}
             peerStatusByUid={peerStatusByUid}
             peerRouteByUid={peerRouteByUid}
@@ -509,12 +555,12 @@ export default function App() {
           <Sidebar
             visible={drawerOpen}
             onClose={() => setDrawerOpen(false)}
-            gameType={viewState.gameType}
-            scores={viewState.scores}
-            seats={viewState.seats}
+            gameType={effectiveViewState.gameType}
+            scores={effectiveViewState.scores}
+            seats={effectiveViewState.seats}
             peerRouteByUid={peerRouteByUid}
             logs={viewState.logs}
-            onLeaveMatch={isPlayingWithBots ? handleRequestLeave : null}
+            onLeaveMatch={showLeaveButton ? handleRequestLeave : null}
           />
         </>
       )}

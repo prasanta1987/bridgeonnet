@@ -17,6 +17,7 @@ import {
 import { auth, db } from '../firebase/client';
 import {
   analyzeBidding,
+  applyPlayerLeaveToRoom,
   BOT_NAMES,
   calculateBridgeScore,
   chooseBotBid,
@@ -25,6 +26,7 @@ import {
   determineTrickWinner,
   findMySeat,
   generateRoomCode,
+  hasHumanPlayers,
   isBidLegal,
   nextSeat,
   normArr,
@@ -50,6 +52,7 @@ import {
   deriveRoomLogEvents,
   loadRoomLogs,
   pruneExpiredRoomLogs,
+  removeRoomLogs,
   saveRoomLogs
 } from '../utils/localRoomLogs';
 import {
@@ -74,6 +77,15 @@ function ensureAnonymousSignIn() {
   return authInitPromise;
 }
 
+async function purgeRoomFromDbAndStorage(targetRoomId) {
+  if (!targetRoomId) return;
+  removeRoomLogs(targetRoomId);
+  await Promise.all([
+    remove(ref(db, `rooms/${targetRoomId}`)).catch(() => {}),
+    remove(ref(db, `voiceRooms/${targetRoomId}`)).catch(() => {})
+  ]);
+}
+
 async function cleanupStaleRooms() {
   try {
     const cutoff = Date.now() - ROOM_TTL_MS;
@@ -82,7 +94,11 @@ async function cleanupStaleRooms() {
     if (!snap.exists()) return;
     const tasks = [];
     snap.forEach((child) => {
-      tasks.push(remove(child.ref).catch(() => {}));
+      if (child.key) {
+        tasks.push(purgeRoomFromDbAndStorage(child.key));
+      } else {
+        tasks.push(remove(child.ref).catch(() => {}));
+      }
     });
     await Promise.all(tasks);
   } catch {
@@ -116,8 +132,7 @@ export function useBridgeRoom(onToast) {
   roomDataRef.current = roomData;
   const localLogsRef = useRef([]);
   localLogsRef.current = localLogs;
-  const prevLogRoomRef = useRef(null);
-  const prevLogRoomIdRef = useRef('');
+  const prevLogStateRef = useRef(null);
   const lastRemoteCleanupAtRef = useRef(0);
   const isSoloRef = useRef(false);
   isSoloRef.current = isSolo;
@@ -505,7 +520,7 @@ export function useBridgeRoom(onToast) {
   const vacateExpiredOfflineSeats = useCallback(async (targetRoomId, targetUids) => {
     if (!targetRoomId || !targetUids?.length) return;
     const expiredSet = new Set(targetUids);
-    await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
+    const txResult = await runTransaction(ref(db, `rooms/${targetRoomId}`), (room) => {
       if (!room) return null;
       const presence = room.presence || {};
       room.seats = room.seats || {};
@@ -517,8 +532,12 @@ export function useBridgeRoom(onToast) {
           changed = true;
         }
       }
-      return changed ? room : undefined;
+      if (!changed) return undefined;
+      return hasHumanPlayers(room.seats) ? room : null;
     });
+    if (txResult.committed && !txResult.snapshot.exists()) {
+      await purgeRoomFromDbAndStorage(targetRoomId);
+    }
   }, []);
 
   const handleHostAutomation = useCallback((targetRoomId, room, uid) => {
@@ -709,8 +728,6 @@ export function useBridgeRoom(onToast) {
     setIsSolo(false);
     setRoomId(targetRoomId);
     setView('GAME');
-    prevLogRoomRef.current = null;
-    prevLogRoomIdRef.current = targetRoomId;
     setLocalLogs(loadRoomLogs(targetRoomId));
 
     const pRef = ref(db, `rooms/${targetRoomId}/presence/${uid}`);
@@ -728,13 +745,13 @@ export function useBridgeRoom(onToast) {
     roomUnsubRef.current = onValue(ref(db, `rooms/${targetRoomId}`), (snapshot) => {
       if (!snapshot.exists()) {
         const msg = `Room "${targetRoomId}" is no longer available.`;
+        removeRoomLogs(targetRoomId);
+        remove(ref(db, `voiceRooms/${targetRoomId}`)).catch(() => {});
         setRoomError(msg);
         onToast?.(msg);
         setView('LOBBY');
         setRoomData(null);
         setLocalLogs([]);
-        prevLogRoomRef.current = null;
-        prevLogRoomIdRef.current = '';
         return;
       }
       setRoomError('');
@@ -748,8 +765,6 @@ export function useBridgeRoom(onToast) {
         setIsSolo(false);
         setRoomData(null);
         setLocalLogs([]);
-        prevLogRoomRef.current = null;
-        prevLogRoomIdRef.current = '';
         setRoomId('');
         setView('LOBBY');
         window.history.replaceState(null, '', window.location.pathname);
@@ -796,7 +811,7 @@ export function useBridgeRoom(onToast) {
         if (!snap.exists()) break;
         const existing = snap.val();
         if (existing?.createdAt && Date.now() - existing.createdAt > ROOM_TTL_MS) {
-          await remove(ref(db, `rooms/${newRoomId}`)).catch(() => {});
+          await purgeRoomFromDbAndStorage(newRoomId);
           break;
         }
         newRoomId = generateRoomCode();
@@ -895,8 +910,15 @@ export function useBridgeRoom(onToast) {
       }
       const snapVal = snap.val();
       if (snapVal?.createdAt && Date.now() - snapVal.createdAt > ROOM_TTL_MS) {
-        await remove(roomRef).catch(() => {});
+        await purgeRoomFromDbAndStorage(cleanRoom);
         const msg = `Room "${cleanRoom}" has expired (24h limit).`;
+        setRoomError(msg);
+        onToast?.(msg);
+        return;
+      }
+      if (!hasHumanPlayers(snapVal?.seats)) {
+        await purgeRoomFromDbAndStorage(cleanRoom);
+        const msg = `Room "${cleanRoom}" is no longer available.`;
         setRoomError(msg);
         onToast?.(msg);
         return;
@@ -951,6 +973,13 @@ export function useBridgeRoom(onToast) {
       }
 
       setRoomError('');
+      const joinedSnap = txResult.snapshot.val();
+      const gameLabel = joinedSnap?.gameType === 'HEARTS' ? 'Bray (Hearts)' : 'Bridge';
+      const joinLines = [`${cleanName} joined ${gameLabel} table ${cleanRoom} at seat ${assignedSeat}.`];
+      if ((joinedSnap?.handNumber || 0) > 0) {
+        joinLines.push(`Active hand #${joinedSnap.handNumber} (${joinedSnap.phase || 'PLAYING'}).`);
+      }
+      appendRoomLogs(cleanRoom, loadRoomLogs(cleanRoom), joinLines);
       window.history.replaceState(null, '', `?room=${cleanRoom}`);
       setRoomCodeInput(cleanRoom);
       subscribeToRoom(cleanRoom, uid);
@@ -1033,8 +1062,6 @@ export function useBridgeRoom(onToast) {
       ? [`${cleanName} started Solo Bray (Hearts) vs 3 AI bots.`, '--- Bray Hand #1 dealt (Pass 3 Left) ---']
       : [`${cleanName} started a Solo match vs 3 AI bots.`, `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`];
 
-    prevLogRoomRef.current = null;
-    prevLogRoomIdRef.current = 'SOLO';
     setLocalLogs(saveRoomLogs('SOLO', initialSoloLogs));
     setIsSolo(true);
     setRoomId('SOLO');
@@ -1145,14 +1172,17 @@ export function useBridgeRoom(onToast) {
       const mySeat = findMySeat(activeRoom.seats, activeUid) || 'S';
       const canonicalSeat = visualToCanonical(visualSeat, mySeat);
 
-      await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
+      const txResult = await runTransaction(ref(db, `rooms/${roomId}`), (room) => {
         if (!room) return null;
         room.seats = room.seats || {};
         const target = room.seats[canonicalSeat];
         if (!target || !target.uid || target.uid === activeUid) return;
         room.seats[canonicalSeat] = null;
-        return room;
+        return hasHumanPlayers(room.seats) ? room : null;
       });
+      if (txResult.committed && !txResult.snapshot.exists()) {
+        await purgeRoomFromDbAndStorage(roomId);
+      }
     },
     [myUid, onToast, roomId]
   );
@@ -1197,31 +1227,22 @@ export function useBridgeRoom(onToast) {
     setIsSolo(false);
     setRoomData(null);
     setLocalLogs([]);
-    prevLogRoomRef.current = null;
-    prevLogRoomIdRef.current = '';
     setRoomId('');
     setView('LOBBY');
     window.history.replaceState(null, '', window.location.pathname);
 
-    if (!wasSolo && leavingRoomId && leavingUid) {
-      await runTransaction(ref(db, `rooms/${leavingRoomId}`), (room) => {
-        if (!room) return null;
-        room.seats = room.seats || {};
-        const seat = findMySeat(room.seats, leavingUid);
-        if (seat) {
-          room.seats[seat] = null;
-        }
-        if (room.hostUid === leavingUid) {
-          const presence = room.presence || {};
-          const nextHuman = SEATS
-            .map((s) => room.seats[s])
-            .find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid && presence[p.uid]);
-          const anyHuman =
-            nextHuman || SEATS.map((s) => room.seats[s]).find((p) => p && !p.isBot && p.uid && p.uid !== leavingUid);
-          if (anyHuman) room.hostUid = anyHuman.uid;
-        }
-        return room;
-      }).catch(() => {});
+    if (wasSolo) {
+      removeRoomLogs('SOLO');
+      return;
+    }
+
+    if (leavingRoomId && leavingUid) {
+      const txResult = await runTransaction(ref(db, `rooms/${leavingRoomId}`), (room) =>
+        applyPlayerLeaveToRoom(room, leavingUid)
+      ).catch(() => null);
+      if (txResult?.committed && !txResult.snapshot.exists()) {
+        await purgeRoomFromDbAndStorage(leavingRoomId);
+      }
     }
   }, [cleanupRoomListeners, myUid, roomId]);
 
@@ -1298,14 +1319,17 @@ export function useBridgeRoom(onToast) {
 
   // Derive and persist game logs locally from room state transitions (0 Firebase DB bytes)
   useEffect(() => {
-    if (!roomData || !roomId) return;
-    if (prevLogRoomIdRef.current !== roomId) {
-      prevLogRoomIdRef.current = roomId;
-      prevLogRoomRef.current = roomData;
+    if (view !== 'GAME' || !roomData || !roomId) {
+      prevLogStateRef.current = null;
       return;
     }
-    const prevRoom = prevLogRoomRef.current;
-    prevLogRoomRef.current = roomData;
+    const prevState = prevLogStateRef.current;
+    if (!prevState || prevState.roomId !== roomId) {
+      prevLogStateRef.current = { roomId, room: roomData };
+      return;
+    }
+    const prevRoom = prevState.room;
+    prevLogStateRef.current = { roomId, room: roomData };
     if (!prevRoom || prevRoom === roomData) return;
 
     const events = deriveRoomLogEvents(prevRoom, roomData);
@@ -1313,7 +1337,7 @@ export function useBridgeRoom(onToast) {
     const nextLogs = appendRoomLogs(roomId, localLogsRef.current, events);
     localLogsRef.current = nextLogs;
     setLocalLogs(nextLogs);
-  }, [roomData, roomId]);
+  }, [roomData, roomId, view]);
 
   const viewState = useMemo(
     () => buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs }),

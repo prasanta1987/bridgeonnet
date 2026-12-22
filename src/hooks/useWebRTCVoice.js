@@ -6,7 +6,6 @@ import {
   push,
   ref,
   remove,
-  serverTimestamp,
   set,
   update
 } from 'firebase/database';
@@ -105,19 +104,21 @@ async function detectPeerRouteType(pc) {
   }
 }
 
-export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
+export function useWebRTCVoice({ roomId, myUid, hasOtherHumans = true, onToast }) {
   const [voiceJoined, setVoiceJoined] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'granted' | 'denied'
+  const [manualVoiceActive, setManualVoiceActive] = useState(false);
   const [speakingByUid, setSpeakingByUid] = useState({});
   const [peerStatusByUid, setPeerStatusByUid] = useState({});
   const [peerRouteByUid, setPeerRouteByUid] = useState({});
+  const [voiceStatesByUid, setVoiceStatesByUid] = useState({});
 
   const voiceJoinedRef = useRef(false);
   const isMutedRef = useRef(true);
   const localSessionIdRef = useRef('');
-  const voiceStatesRef = useRef(voiceStates);
-  voiceStatesRef.current = voiceStates;
+  const voiceStatesRef = useRef({});
+  const dcMutedRef = useRef({}); // { [uid]: { muted: boolean, sessionId: string } }
 
   const localStreamRef = useRef(null);
   const audioCtxRef = useRef(null);
@@ -224,15 +225,60 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
   const sendSignal = useCallback(
     (toUid, payload) => {
       if (!roomId || !myUid) return;
-      const sigRef = push(ref(db, `rooms/${roomId}/webrtcSignals/${toUid}`));
+      const sigRef = push(ref(db, `voiceRooms/${roomId}/signals/${toUid}`));
       set(sigRef, {
         from: myUid,
         sessionId: localSessionIdRef.current,
         ...payload
-      }).catch(() => { });
+      }).catch(() => {});
     },
     [roomId, myUid]
   );
+
+  const flushCandidateBatch = useCallback(
+    (peerUid, entry) => {
+      if (!entry) return;
+      clearTimeout(entry.candidateFlushTimer);
+      entry.candidateFlushTimer = null;
+      if (!entry.candidateBatch?.length) return;
+      const batch = entry.candidateBatch.splice(0, entry.candidateBatch.length);
+      if (batch.length === 1) {
+        sendSignal(peerUid, { type: 'candidate', candidate: batch[0] });
+      } else {
+        sendSignal(peerUid, { type: 'candidates', candidates: batch });
+      }
+    },
+    [sendSignal]
+  );
+
+  const attachControlChannel = useCallback((peerUid, entry, dc) => {
+    if (!dc) return;
+    entry.ctrlChannel = dc;
+    dc.onopen = () => {
+      try {
+        dc.send(JSON.stringify({ type: 'mute', muted: isMutedRef.current }));
+      } catch {
+        // ignore transient send error
+      }
+    };
+    dc.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg?.type === 'mute' && typeof msg.muted === 'boolean') {
+          const sessionId = entry.sessionId || voiceStatesRef.current?.[peerUid]?.sessionId || '';
+          dcMutedRef.current[peerUid] = { muted: msg.muted, sessionId };
+          setVoiceStatesByUid((prev) => {
+            const cur = prev[peerUid];
+            const nextEntry = { ...(cur || { connected: true, sessionId }), muted: msg.muted };
+            voiceStatesRef.current = { ...voiceStatesRef.current, [peerUid]: nextEntry };
+            return { ...prev, [peerUid]: nextEntry };
+          });
+        }
+      } catch {
+        // ignore malformed control message
+      }
+    };
+  }, []);
 
   const unlockRemoteAudio = useCallback(() => {
     if (audioCtxRef.current?.state === 'suspended') {
@@ -260,7 +306,16 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         return;
       }
       clearTimeout(entry.iceRestartTimer);
+      clearTimeout(entry.candidateFlushTimer);
+      entry.candidateFlushTimer = null;
+      entry.candidateBatch = [];
       try {
+        if (entry.ctrlChannel) {
+          entry.ctrlChannel.onopen = null;
+          entry.ctrlChannel.onmessage = null;
+          entry.ctrlChannel.close();
+        }
+        entry.pc.ondatachannel = null;
         entry.pc.onconnectionstatechange = null;
         entry.pc.oniceconnectionstatechange = null;
         entry.pc.onicecandidate = null;
@@ -271,6 +326,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       }
       if (entry.audioEl) entry.audioEl.remove();
       delete peerConnectionsRef.current[peerUid];
+      delete dcMutedRef.current[peerUid];
       setSpeakingState(peerUid, false);
       setPeerConnStatus(peerUid, nextStatus);
       setPeerRoute(peerUid, null);
@@ -351,6 +407,9 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         pc,
         sessionId: remoteSessionId,
         iceQueue: [],
+        candidateBatch: [],
+        candidateFlushTimer: null,
+        ctrlChannel: null,
         remoteStream: null,
         audioEl: null,
         analyser: null,
@@ -363,6 +422,20 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       peerConnectionsRef.current[peerUid] = entry;
       setPeerConnStatus(peerUid, 'connecting');
 
+      if (isInitiator) {
+        try {
+          attachControlChannel(peerUid, entry, pc.createDataChannel('voice-ctrl', { ordered: true }));
+        } catch {
+          // DataChannel optional
+        }
+      } else {
+        pc.ondatachannel = (event) => {
+          if (event.channel?.label === 'voice-ctrl') {
+            attachControlChannel(peerUid, entry, event.channel);
+          }
+        };
+      }
+
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => pc.addTrack(track, localStreamRef.current));
       } else if (isInitiator) {
@@ -370,9 +443,15 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         pc.addTransceiver('audio', { direction: 'recvonly' });
       }
 
+      // Batch ICE candidates into short bursts to minimize Firebase RTDB writes & deletes
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          sendSignal(peerUid, { type: 'candidate', candidate: event.candidate.toJSON() });
+          entry.candidateBatch.push(event.candidate.toJSON());
+          if (!entry.candidateFlushTimer) {
+            entry.candidateFlushTimer = setTimeout(() => flushCandidateBatch(peerUid, entry), 180);
+          }
+        } else {
+          flushCandidateBatch(peerUid, entry);
         }
       };
 
@@ -452,7 +531,18 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
       return entry;
     },
-    [attachAnalyser, closePeer, myUid, schedulePeerRetry, sendOfferToPeer, sendSignal, setPeerConnStatus, setPeerRoute]
+    [
+      attachAnalyser,
+      attachControlChannel,
+      closePeer,
+      flushCandidateBatch,
+      myUid,
+      schedulePeerRetry,
+      sendOfferToPeer,
+      sendSignal,
+      setPeerConnStatus,
+      setPeerRoute
+    ]
   );
 
   createPeerConnectionRef.current = createPeerConnection;
@@ -530,6 +620,16 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
               activeEntry.iceQueue = [];
             } finally {
               activeEntry.isSettingRemoteAnswerPending = false;
+            }
+          } else if (sig.type === 'candidates' && Array.isArray(sig.candidates)) {
+            if (activeEntry.ignoreOffer) return;
+            for (const cand of sig.candidates) {
+              if (!cand) continue;
+              if (pc.remoteDescription && pc.remoteDescription.type) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              } else {
+                activeEntry.iceQueue.push(cand);
+              }
             }
           } else if (sig.type === 'candidate' && sig.candidate) {
             if (activeEntry.ignoreOffer) return;
@@ -637,6 +737,9 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       audioCtxRef.current = null;
     }
     localAnalyserRef.current = null;
+    dcMutedRef.current = {};
+    voiceStatesRef.current = {};
+    setVoiceStatesByUid({});
     setSpeakingByUid({});
     setPeerStatusByUid({});
     setPeerRouteByUid({});
@@ -674,22 +777,14 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
         setVoiceJoined(true);
         setIsMuted(isMutedRef.current);
 
-        const vRef = ref(db, `rooms/${roomId}/voiceStates/${myUid}`);
-        const mySignalsRef = ref(db, `rooms/${roomId}/webrtcSignals/${myUid}`);
+        const vRef = ref(db, `voiceRooms/${roomId}/states/${myUid}`);
+        const mySignalsRef = ref(db, `voiceRooms/${roomId}/signals/${myUid}`);
         localVoiceDbRef.current = vRef;
 
         // Clear leftover signals from any prior crashed session before subscribing
-        await remove(mySignalsRef).catch(() => { });
-        onDisconnect(vRef).remove();
-        onDisconnect(mySignalsRef).remove();
-        await set(vRef, {
-          connected: true,
-          muted: isMutedRef.current,
-          sessionId,
-          updatedAt: serverTimestamp()
-        });
+        await remove(mySignalsRef).catch(() => {});
 
-        // Keep voiceStates presence alive across mobile app switches and Wi-Fi <-> 4G handoffs
+        // Wait for .info/connected === true so initial voice presence writes only once (and refreshes on reconnect)
         infoConnectedUnsubRef.current = onValue(ref(db, '.info/connected'), (connSnap) => {
           if (connSnap.val() === true && voiceJoinedRef.current) {
             onDisconnect(vRef).remove();
@@ -697,30 +792,42 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
             set(vRef, {
               connected: true,
               muted: isMutedRef.current,
-              sessionId: localSessionIdRef.current,
-              updatedAt: serverTimestamp()
-            }).catch(() => { });
+              sessionId: localSessionIdRef.current
+            }).catch(() => {});
           }
         });
 
         signalsUnsubRef.current = onChildAdded(mySignalsRef, (snap) => {
           const sig = snap.val();
-          remove(snap.ref).catch(() => { });
+          remove(snap.ref).catch(() => {});
           if (sig) handleIncomingSignal(sig.from, sig);
         });
 
-        const statesRef = ref(db, `rooms/${roomId}/voiceStates`);
+        const statesRef = ref(db, `voiceRooms/${roomId}/states`);
         voiceStatesUnsubRef.current = onValue(statesRef, (snap) => {
           if (!voiceJoinedRef.current) return;
-          const states = snap.val() || {};
-          const activePeers = Object.keys(states).filter((uid) => uid !== myUid && states[uid]?.connected);
+          const rawStates = snap.val() || {};
+          const mergedStates = {};
+          Object.entries(rawStates).forEach(([uid, st]) => {
+            if (!st) return;
+            const dcOverride = dcMutedRef.current[uid];
+            if (dcOverride && dcOverride.sessionId === (st.sessionId || '')) {
+              mergedStates[uid] = { ...st, muted: dcOverride.muted };
+            } else {
+              mergedStates[uid] = st;
+            }
+          });
+          voiceStatesRef.current = mergedStates;
+          setVoiceStatesByUid(mergedStates);
+
+          const activePeers = Object.keys(mergedStates).filter((uid) => uid !== myUid && mergedStates[uid]?.connected);
 
           Object.keys(peerConnectionsRef.current).forEach((uid) => {
             if (!activePeers.includes(uid)) {
               closePeer(uid, null);
               return;
             }
-            const remoteSessionId = states[uid]?.sessionId || '';
+            const remoteSessionId = mergedStates[uid]?.sessionId || '';
             const existing = peerConnectionsRef.current[uid];
             if (remoteSessionId && existing.sessionId && existing.sessionId !== remoteSessionId) {
               closePeer(uid, 'connecting');
@@ -729,7 +836,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
 
           activePeers.forEach((peerUid) => {
             if (!peerConnectionsRef.current[peerUid] && myUid < peerUid) {
-              createPeerConnection(peerUid, true, states[peerUid]?.sessionId || '');
+              createPeerConnection(peerUid, true, mergedStates[peerUid]?.sessionId || '');
             }
           });
         });
@@ -778,9 +885,17 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     ]
   );
 
-  // Auto-connect WebRTC mesh in receive-only mode without prompting for mic until user clicks speak
   useEffect(() => {
-    if (!roomId || !myUid) return undefined;
+    if (!roomId) {
+      setManualVoiceActive(false);
+    }
+  }, [roomId]);
+
+  const shouldConnectVoice = Boolean(roomId && myUid && (hasOtherHumans || manualVoiceActive));
+
+  // Auto-connect WebRTC mesh in receive-only mode only when another human is seated (or user taps mic)
+  useEffect(() => {
+    if (!shouldConnectVoice) return undefined;
     joinVoice({ requestMic: false, startMuted: true, notifyDenied: false });
 
     const onUserGesture = () => {
@@ -794,13 +909,52 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       window.removeEventListener('keydown', onUserGesture);
       leaveVoice();
     };
-  }, [roomId, myUid, joinVoice, leaveVoice, unlockRemoteAudio]);
+  }, [shouldConnectVoice, joinVoice, leaveVoice, unlockRemoteAudio]);
+
+  const syncMuteAcrossPeers = useCallback(
+    (nextMuted) => {
+      const msg = JSON.stringify({ type: 'mute', muted: nextMuted });
+      let dcDeliveredCount = 0;
+
+      Object.values(peerConnectionsRef.current).forEach((entry) => {
+        if (entry?.ctrlChannel?.readyState === 'open') {
+          try {
+            entry.ctrlChannel.send(msg);
+            dcDeliveredCount += 1;
+          } catch {
+            // fall back to RTDB write below
+          }
+        }
+      });
+
+      if (myUid) {
+        setVoiceStatesByUid((prev) => {
+          const cur = prev[myUid] || { connected: true, sessionId: localSessionIdRef.current };
+          const nextEntry = { ...cur, muted: nextMuted };
+          voiceStatesRef.current = { ...voiceStatesRef.current, [myUid]: nextEntry };
+          return { ...prev, [myUid]: nextEntry };
+        });
+      }
+
+      const activeRemoteUids = Object.keys(voiceStatesRef.current || {}).filter(
+        (uid) => uid !== myUid && voiceStatesRef.current[uid]?.connected
+      );
+      const allSyncedViaDc = activeRemoteUids.length > 0 && dcDeliveredCount >= activeRemoteUids.length;
+
+      // Only write mute update to RTDB if any connected peer doesn't have an open DataChannel yet
+      if (!allSyncedViaDc && localVoiceDbRef.current) {
+        update(localVoiceDbRef.current, { muted: nextMuted }).catch(() => {});
+      }
+    },
+    [myUid]
+  );
 
   // Single tap-to-toggle mic button (MUTED <-> LIVE); requests mic permission ONLY on click
   const toggleMic = useCallback(async () => {
     unlockRemoteAudio();
 
     if (!voiceJoinedRef.current) {
+      setManualVoiceActive(true);
       await joinVoice({ requestMic: true, startMuted: false, notifyDenied: true });
       return;
     }
@@ -822,9 +976,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       }
       isMutedRef.current = false;
       setIsMuted(false);
-      if (localVoiceDbRef.current) {
-        update(localVoiceDbRef.current, { muted: false, updatedAt: serverTimestamp() }).catch(() => { });
-      }
+      syncMuteAcrossPeers(false);
       return;
     }
 
@@ -838,9 +990,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
       resetVuMeter();
       if (myUid) setSpeakingState(myUid, false);
     }
-    if (localVoiceDbRef.current) {
-      update(localVoiceDbRef.current, { muted: nextMuted, updatedAt: serverTimestamp() }).catch(() => { });
-    }
+    syncMuteAcrossPeers(nextMuted);
   }, [
     joinVoice,
     myUid,
@@ -850,6 +1000,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     sendOfferToPeer,
     setSpeakingState,
     syncLocalTrackOnPeer,
+    syncMuteAcrossPeers,
     unlockRemoteAudio
   ]);
 
@@ -862,6 +1013,7 @@ export function useWebRTCVoice({ roomId, myUid, voiceStates, onToast }) {
     speakingByUid,
     peerStatusByUid,
     peerRouteByUid,
+    voiceStatesByUid,
     toggleMic,
     leaveVoice
   };

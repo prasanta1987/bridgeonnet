@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {
   analyzeBidding,
+  applyPlayerLeaveToRoom,
   calculateBridgeScore,
   canonicalToVisual,
   createSortedHands,
   determineTrickWinner,
   generateRoomCode,
+  hasHumanPlayers,
   isBidLegal,
   normalizeRoomCode,
   partnerOf,
@@ -28,6 +30,7 @@ import {
   loadRoomLogs,
   LOG_KEY_PREFIX,
   pruneExpiredRoomLogs,
+  removeRoomLogs,
   saveRoomLogs
 } from '../src/utils/localRoomLogs.js';
 
@@ -261,6 +264,42 @@ const pruned = pruneExpiredRoomLogs(24 * 60 * 60 * 1000);
 assert.equal(pruned, 2);
 assert.deepEqual(loadRoomLogs('111111'), ['fresh line']);
 assert.equal(store.get('bridgeonnet_player_name'), 'PK');
+removeRoomLogs('111111');
+assert.deepEqual(loadRoomLogs('111111'), []);
 delete globalThis.localStorage;
+
+// Verify empty / bot-only room cleanup helpers
+assert.equal(hasHumanPlayers({ N: { uid: 'bot_N', isBot: true }, E: null, S: null, W: null }), false);
+assert.equal(hasHumanPlayers({ N: { uid: 'u1', isBot: false }, E: { uid: 'bot_E', isBot: true } }), true);
+assert.equal(
+  applyPlayerLeaveToRoom(
+    {
+      hostUid: 'u1',
+      seats: {
+        N: { uid: 'u1', name: 'Host', isBot: false },
+        E: { uid: 'bot_E', name: 'Vikram (Bot)', isBot: true },
+        S: { uid: 'bot_S', name: 'Mira (Bot)', isBot: true },
+        W: { uid: 'bot_W', name: 'Dev (Bot)', isBot: true }
+      }
+    },
+    'u1'
+  ),
+  null
+);
+const roomAfterHostLeft = applyPlayerLeaveToRoom(
+  {
+    hostUid: 'u1',
+    presence: { u2: { online: true } },
+    seats: {
+      N: { uid: 'u1', name: 'Host', isBot: false },
+      E: { uid: 'u2', name: 'Friend', isBot: false },
+      S: { uid: 'bot_S', name: 'Mira (Bot)', isBot: true },
+      W: null
+    }
+  },
+  'u1'
+);
+assert.equal(roomAfterHostLeft.hostUid, 'u2');
+assert.equal(roomAfterHostLeft.seats.N, null);
 
 console.log('All Bridge Engine + SW + PWA + Local Log checks passed!');
