@@ -31,6 +31,7 @@ import {
   nextSeat,
   normArr,
   normalizeRoomCode,
+  partnershipOf,
   SEATS,
   SUIT_SYMBOLS,
   visualToCanonical,
