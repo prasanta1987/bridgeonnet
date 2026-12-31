@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { formatPairNames, SEAT_NAMES, SEATS } from '../engine/bridgeEngine';
+import { formatCallBreakScore } from '../engine/callBreakEngine';
 import VoiceRouteBadge from './VoiceRouteBadge';
 
 export default function Sidebar({
@@ -37,18 +38,26 @@ export default function Sidebar({
           </button>
         </div>
 
-        {gameType === 'HEARTS' ? (
+        {gameType === 'HEARTS' || gameType === 'CALLBREAK' ? (
           <div className="grid grid-cols-2 gap-1.5 text-center mb-3">
             {SEATS.map((s) => {
               const info = seats?.[s];
               const rawName = info?.name || SEAT_NAMES[s];
               const name = info?.isBot ? rawName.replace(/\s*\(Bot\)$/i, '') : rawName;
+              const isCB = gameType === 'CALLBREAK';
               return (
-                <div key={s} className="bg-black/45 border border-rose-400/35 rounded-xl p-1.5 min-w-0">
-                  <div className="text-[10px] text-rose-300 font-bold truncate">
+                <div
+                  key={s}
+                  className={`bg-black/45 border ${
+                    isCB ? 'border-sky-400/35' : 'border-rose-400/35'
+                  } rounded-xl p-1.5 min-w-0`}
+                >
+                  <div className={`text-[10px] ${isCB ? 'text-sky-300' : 'text-rose-300'} font-bold truncate`}>
                     {SEAT_NAMES[s]} · {name}
                   </div>
-                  <div className="text-base font-black text-white">{scores?.[s] ?? 0} pts</div>
+                  <div className="text-base font-black text-white">
+                    {isCB ? `${formatCallBreakScore(scores?.[s] ?? 0)} pts` : `${scores?.[s] ?? 0} pts`}
+                  </div>
                 </div>
               );
             })}

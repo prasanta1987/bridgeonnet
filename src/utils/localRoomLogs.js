@@ -133,6 +133,7 @@ export function deriveRoomLogEvents(prevRoom, nextRoom) {
   if (!prevRoom || !nextRoom) return [];
   const events = [];
   const isHearts = nextRoom.gameType === 'HEARTS';
+  const isCallBreak = nextRoom.gameType === 'CALLBREAK';
   const prevSeats = prevRoom.seats || {};
   const nextSeats = nextRoom.seats || {};
 
@@ -185,11 +186,30 @@ export function deriveRoomLogEvents(prevRoom, nextRoom) {
     if (isHearts) {
       const dirLabel = HEARTS_PASS_LABELS[nextRoom.passDir] || nextRoom.passDir || '';
       events.push(`--- Bray Hand #${nextHandNum} dealt (${dirLabel}) ---`);
+    } else if (isCallBreak) {
+      const dealerName = nextSeats[nextRoom.dealer]?.name || nextRoom.dealer || 'N';
+      events.push(`--- Call Break Round #${nextRoom.roundNumber || nextHandNum} dealt (Dealer: ${dealerName}, ♠ Trump) ---`);
     } else {
       const dealerName = nextSeats[nextRoom.dealer]?.name || nextRoom.dealer || 'N';
       events.push(`--- Hand #${nextHandNum} dealt (Dealer: ${dealerName}, Vuln: ${nextRoom.vulnerability || 'None'}) ---`);
     }
     return events;
+  }
+
+  // Call Break calls & transition to play
+  if (isCallBreak) {
+    const prevCalls = prevRoom.calls || {};
+    const nextCalls = nextRoom.calls || {};
+    for (const s of SEATS) {
+      if (prevCalls[s] == null && nextCalls[s] != null) {
+        const pName = nextSeats[s]?.name || s;
+        events.push(`${pName} calls ${nextCalls[s]}.`);
+      }
+    }
+    if (prevRoom.phase === 'BIDDING' && nextRoom.phase === 'PLAYING') {
+      const leadName = nextSeats[nextRoom.turn]?.name || nextRoom.turn || 'N';
+      events.push(`All calls locked. ${leadName} leads.`);
+    }
   }
 
   // Hearts pass completed
@@ -199,7 +219,7 @@ export function deriveRoomLogEvents(prevRoom, nextRoom) {
   }
 
   // Bridge bids appended
-  if (!isHearts) {
+  if (!isHearts && !isCallBreak) {
     const prevBids = normArr(prevRoom.bids);
     const nextBids = normArr(nextRoom.bids);
     if (nextBids.length > prevBids.length) {
@@ -256,6 +276,10 @@ export function deriveRoomLogEvents(prevRoom, nextRoom) {
     if (isHearts) {
       const deltaPts = (nextRoom.handPoints?.[winner] || 0) - (prevRoom.handPoints?.[winner] || 0);
       events.push(`${winName} wins the trick${deltaPts > 0 ? ` (+${deltaPts} pts)` : ''}.`);
+    } else if (isCallBreak) {
+      const won = nextRoom.tricksTaken?.[winner] || 0;
+      const call = nextRoom.calls?.[winner] || '-';
+      events.push(`${winName} wins the trick (${won}/${call}).`);
     } else {
       events.push(`${winName} wins the trick (${nextRoom.tricksWon?.NS || 0}-${nextRoom.tricksWon?.EW || 0}).`);
     }

@@ -37,6 +37,15 @@ import {
   VULNS
 } from '../engine/bridgeEngine';
 import {
+  calculateCallBreakHandResult,
+  CALLBREAK_MAX_CALL,
+  CALLBREAK_MIN_CALL,
+  chooseCallBreakBid,
+  chooseCallBreakCard,
+  determineCallBreakTrickWinner,
+  isCallBreakCardPlayable
+} from '../engine/callBreakEngine';
+import {
   calculateHeartsHandResult,
   cardPenaltyPoints,
   chooseHeartsBotCard,
@@ -120,7 +129,7 @@ export function useBridgeRoom(onToast) {
   const [roomData, setRoomData] = useState(null);
   const [localLogs, setLocalLogs] = useState([]);
   const [view, setView] = useState('LOBBY');
-  const [selectedGame, setSelectedGame] = useState('BRIDGE'); // 'BRIDGE' | 'HEARTS'
+  const [selectedGame, setSelectedGame] = useState('BRIDGE'); // 'BRIDGE' | 'HEARTS' | 'CALLBREAK'
   const [roomError, setRoomError] = useState('');
   const [playerName, setPlayerName] = useState(() => (localStorage.getItem(STORAGE_NAME_KEY) || '').trim());
   const [roomCodeInput, setRoomCodeInput] = useState(() => {
@@ -203,6 +212,25 @@ export function useBridgeRoom(onToast) {
       return room;
     }
 
+    if (room.gameType === 'CALLBREAK') {
+      const roundReset = Boolean(room.lastHandSummary?.matchFinished);
+      room.scores = roundReset ? { N: 0, E: 0, S: 0, W: 0 } : room.scores || { N: 0, E: 0, S: 0, W: 0 };
+      const nextRound = roundReset ? 1 : (room.roundNumber || 0) + 1;
+      const nextDealer = nextHandNumber === 1 ? 'N' : nextSeat(room.dealer || 'N');
+      room.handNumber = nextHandNumber;
+      room.roundNumber = nextRound;
+      room.dealer = nextDealer;
+      room.phase = 'BIDDING';
+      room.turn = nextSeat(nextDealer);
+      room.hands = hands;
+      room.calls = {};
+      room.tricksTaken = { N: 0, E: 0, S: 0, W: 0 };
+      room.currentTrick = [];
+      room.lastTrick = null;
+      room.lastHandSummary = null;
+      return room;
+    }
+
     const nextDealer = nextHandNumber === 1 ? 'N' : nextSeat(room.dealer || 'N');
     const nextVuln = VULNS[(nextHandNumber - 1) % 4];
     room.phase = 'BIDDING';
@@ -247,7 +275,28 @@ export function useBridgeRoom(onToast) {
     });
   }, [onToast, roomId]);
 
+  const applyCallBreakBidToRoom = (room, seat, callVal) => {
+    if (!room || room.gameType !== 'CALLBREAK' || room.phase !== 'BIDDING' || room.turn !== seat) return null;
+    const num = Math.round(Number(callVal));
+    if (!Number.isFinite(num) || num < CALLBREAK_MIN_CALL || num > CALLBREAK_MAX_CALL) return null;
+
+    const calls = { ...(room.calls || {}), [seat]: num };
+    room.calls = calls;
+
+    const allCalled = SEATS.every((s) => Number.isFinite(Number(calls[s])) && Number(calls[s]) >= CALLBREAK_MIN_CALL);
+    if (allCalled) {
+      room.phase = 'PLAYING';
+      room.turn = nextSeat(room.dealer || 'N');
+    } else {
+      room.turn = nextSeat(seat);
+    }
+    return room;
+  };
+
   const applyBidToRoom = (room, seat, bid) => {
+    if (room?.gameType === 'CALLBREAK') {
+      return applyCallBreakBidToRoom(room, seat, bid);
+    }
     if (!room || room.phase !== 'BIDDING' || room.turn !== seat) return null;
     const bids = normArr(room.bids);
     const auction = analyzeBidding(bids);
@@ -300,6 +349,18 @@ export function useBridgeRoom(onToast) {
     const hand = normArr(room.hands?.[seat]);
     const cardIdx = hand.findIndex(c => c.suit === card.suit && c.rank === card.rank);
     if (cardIdx === -1) return null;
+
+    if (room.gameType === 'CALLBREAK') {
+      if (!isCallBreakCardPlayable(card, hand, trick)) return null;
+
+      const nextHand = hand.slice();
+      nextHand.splice(cardIdx, 1);
+      room.hands = { ...(room.hands || {}), [seat]: nextHand };
+      trick.push({ seat, card });
+      room.currentTrick = trick;
+      room.turn = trick.length < 4 ? nextSeat(seat) : null;
+      return room;
+    }
 
     if (room.gameType === 'HEARTS') {
       const tricksPlayed = SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0);
@@ -361,6 +422,35 @@ export function useBridgeRoom(onToast) {
     if (!room || (room.phase !== 'PLAYING' && room.phase !== 'DUMMY')) return null;
     const trick = normArr(room.currentTrick);
     if (trick.length !== 4) return null;
+
+    if (room.gameType === 'CALLBREAK') {
+      const playedCount = SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0);
+      const key = `${room.handNumber}_${playedCount}_${trick.map(t => t.seat + t.card.suit + t.card.rank).join(',')}`;
+      if (key !== expectedKey) return null;
+
+      const winner = determineCallBreakTrickWinner(trick);
+      room.tricksTaken = { ...(room.tricksTaken || { N: 0, E: 0, S: 0, W: 0 }) };
+      room.tricksTaken[winner] = (room.tricksTaken[winner] || 0) + 1;
+      room.lastTrick = { winner, cards: trick.map((t) => ({ seat: t.seat, card: t.card })) };
+      room.currentTrick = [];
+
+      if (playedCount + 1 >= 13) {
+        const res = calculateCallBreakHandResult(
+          room.calls,
+          room.tricksTaken,
+          room.scores,
+          room.roundNumber || 1,
+          room.seats
+        );
+        room.scores = res.cumulativeBySeat;
+        room.lastHandSummary = res;
+        room.phase = 'SUMMARY';
+        room.turn = null;
+      } else {
+        room.turn = winner;
+      }
+      return room;
+    }
 
     if (room.gameType === 'HEARTS') {
       const playedCount = SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0);
@@ -614,7 +704,7 @@ export function useBridgeRoom(onToast) {
 
     if (room.hostUid !== uid) return;
 
-    if (room.phase === 'BIDDING') {
+    if (room.phase === 'BIDDING' && room.gameType !== 'CALLBREAK') {
       const bids = normArr(room.bids);
       const auction = analyzeBidding(bids);
       if (auction.passedOut) {
@@ -653,7 +743,7 @@ export function useBridgeRoom(onToast) {
       const trick = normArr(room.currentTrick);
       if (trick.length === 4) {
         const playedSoFar =
-          room.gameType === 'HEARTS'
+          room.gameType === 'HEARTS' || room.gameType === 'CALLBREAK'
             ? SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0)
             : (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
         const tKey = `${room.handNumber}_${playedSoFar}_${trick
@@ -676,13 +766,17 @@ export function useBridgeRoom(onToast) {
     const seatInfo = room.seats?.[turnSeat];
     const isBotTurn = Boolean(seatInfo?.isBot);
     const isDummyByBotDeclarer =
-      room.gameType !== 'HEARTS' &&
+      room.gameType === 'BRIDGE' &&
       (room.phase === 'PLAYING' || room.phase === 'DUMMY') &&
       room.contract?.dummy === turnSeat &&
       Boolean(room.seats?.[room.contract.declarer]?.isBot);
 
     if (room.phase === 'BIDDING' && isBotTurn) {
-      const bKey = `${room.handNumber}_bid_${normArr(room.bids).length}_${turnSeat}`;
+      const bidCount =
+        room.gameType === 'CALLBREAK'
+          ? Object.keys(room.calls || {}).length
+          : normArr(room.bids).length;
+      const bKey = `${room.handNumber}_bid_${bidCount}_${turnSeat}`;
       if (botActionKeyRef.current !== bKey) {
         botActionKeyRef.current = bKey;
         clearTimeout(botTimerRef.current);
@@ -690,20 +784,24 @@ export function useBridgeRoom(onToast) {
           botActionKeyRef.current = null;
           const latest = roomDataRef.current;
           if (latest && latest.phase === 'BIDDING' && latest.turn === turnSeat) {
-            submitBid(turnSeat, chooseBotBid(latest, turnSeat), targetRoomId);
+            const bidChoice =
+              latest.gameType === 'CALLBREAK'
+                ? chooseCallBreakBid(latest.hands?.[turnSeat])
+                : chooseBotBid(latest, turnSeat);
+            submitBid(turnSeat, bidChoice, targetRoomId);
           }
         }, 550);
       }
     } else if ((room.phase === 'PLAYING' || room.phase === 'DUMMY') && (isBotTurn || isDummyByBotDeclarer)) {
       const humanDeclarerOnBotDummy =
-        room.gameType !== 'HEARTS' &&
+        room.gameType === 'BRIDGE' &&
         room.contract?.dummy === turnSeat &&
         !room.seats?.[room.contract.declarer]?.isBot;
       if (humanDeclarerOnBotDummy) return;
 
       const trickLen = normArr(room.currentTrick).length;
       const playedCount =
-        room.gameType === 'HEARTS'
+        room.gameType === 'HEARTS' || room.gameType === 'CALLBREAK'
           ? SEATS.reduce((sum, s) => sum + (room.tricksTaken?.[s] || 0), 0)
           : (room.tricksWon?.NS || 0) + (room.tricksWon?.EW || 0);
       const cKey = `${room.handNumber}_play_${playedCount}_${trickLen}_${turnSeat}`;
@@ -715,7 +813,11 @@ export function useBridgeRoom(onToast) {
           const latest = roomDataRef.current;
           if (latest && (latest.phase === 'PLAYING' || latest.phase === 'DUMMY') && latest.turn === turnSeat) {
             const card =
-              latest.gameType === 'HEARTS' ? chooseHeartsBotCard(latest, turnSeat) : chooseBotCard(latest, turnSeat);
+              latest.gameType === 'HEARTS'
+                ? chooseHeartsBotCard(latest, turnSeat)
+                : latest.gameType === 'CALLBREAK'
+                  ? chooseCallBreakCard(latest, turnSeat)
+                  : chooseBotCard(latest, turnSeat);
             if (card) submitPlayCard(turnSeat, card, targetRoomId);
           }
         }, 650);
@@ -818,6 +920,7 @@ export function useBridgeRoom(onToast) {
       }
 
       const isHearts = selectedGame === 'HEARTS';
+      const isCallBreak = selectedGame === 'CALLBREAK';
       const initialRoom = {
         gameType: selectedGame,
         creatorUid: uid,
@@ -825,6 +928,7 @@ export function useBridgeRoom(onToast) {
         createdAt: serverTimestamp(),
         phase: 'WAITING',
         handNumber: 0,
+        roundNumber: 0,
         dealer: 'W',
         vulnerability: 'None',
         turn: 'N',
@@ -836,6 +940,7 @@ export function useBridgeRoom(onToast) {
         },
         hands: { N: [], E: [], S: [], W: [] },
         bids: [],
+        calls: {},
         contract: null,
         dummyRevealed: false,
         currentTrick: [],
@@ -843,12 +948,13 @@ export function useBridgeRoom(onToast) {
         tricksTaken: { N: 0, E: 0, S: 0, W: 0 },
         handPoints: { N: 0, E: 0, S: 0, W: 0 },
         heartsBroken: false,
-        scores: isHearts ? { N: 0, E: 0, S: 0, W: 0 } : { NS: 0, EW: 0 },
+        scores: isHearts || isCallBreak ? { N: 0, E: 0, S: 0, W: 0 } : { NS: 0, EW: 0 },
         lastHandSummary: null
       };
 
       await set(ref(db, `rooms/${newRoomId}`), initialRoom);
-      saveRoomLogs(newRoomId, [`${cleanName} created ${isHearts ? 'Bray (Hearts)' : 'Bridge'} table ${newRoomId}.`]);
+      const createdLabel = isHearts ? 'Bray (Hearts)' : isCallBreak ? 'Call Break' : 'Bridge';
+      saveRoomLogs(newRoomId, [`${cleanName} created ${createdLabel} table ${newRoomId}.`]);
       window.history.replaceState(null, '', `?room=${newRoomId}`);
       setRoomCodeInput(newRoomId);
       subscribeToRoom(newRoomId, uid);
@@ -974,7 +1080,12 @@ export function useBridgeRoom(onToast) {
 
       setRoomError('');
       const joinedSnap = txResult.snapshot.val();
-      const gameLabel = joinedSnap?.gameType === 'HEARTS' ? 'Bray (Hearts)' : 'Bridge';
+      const gameLabel =
+        joinedSnap?.gameType === 'HEARTS'
+          ? 'Bray (Hearts)'
+          : joinedSnap?.gameType === 'CALLBREAK'
+            ? 'Call Break'
+            : 'Bridge';
       const joinLines = [`${cleanName} joined ${gameLabel} table ${cleanRoom} at seat ${assignedSeat}.`];
       if ((joinedSnap?.handNumber || 0) > 0) {
         joinLines.push(`Active hand #${joinedSnap.handNumber} (${joinedSnap.phase || 'PLAYING'}).`);
@@ -1009,6 +1120,7 @@ export function useBridgeRoom(onToast) {
 
     const hands = createSortedHands();
     const isHearts = selectedGame === 'HEARTS';
+    const isCallBreak = selectedGame === 'CALLBREAK';
     const soloRoom = isHearts
       ? {
           gameType: 'HEARTS',
@@ -1034,7 +1146,30 @@ export function useBridgeRoom(onToast) {
           scores: { N: 0, E: 0, S: 0, W: 0 },
           lastHandSummary: null
         }
-      : {
+      : isCallBreak
+        ? {
+            gameType: 'CALLBREAK',
+            hostUid: SOLO_UID,
+            phase: 'BIDDING',
+            handNumber: 1,
+            roundNumber: 1,
+            dealer: 'N',
+            turn: 'E',
+            seats: {
+              N: { uid: 'bot_N', name: BOT_NAMES.N, isBot: true },
+              E: { uid: 'bot_E', name: BOT_NAMES.E, isBot: true },
+              S: { uid: SOLO_UID, name: cleanName, isBot: false },
+              W: { uid: 'bot_W', name: BOT_NAMES.W, isBot: true }
+            },
+            hands,
+            calls: {},
+            currentTrick: [],
+            lastTrick: null,
+            tricksTaken: { N: 0, E: 0, S: 0, W: 0 },
+            scores: { N: 0, E: 0, S: 0, W: 0 },
+            lastHandSummary: null
+          }
+        : {
           gameType: 'BRIDGE',
           hostUid: SOLO_UID,
           phase: 'BIDDING',
@@ -1060,14 +1195,20 @@ export function useBridgeRoom(onToast) {
 
     const initialSoloLogs = isHearts
       ? [`${cleanName} started Solo Bray (Hearts) vs 3 AI bots.`, '--- Bray Hand #1 dealt (Pass 3 Left) ---']
-      : [`${cleanName} started a Solo match vs 3 AI bots.`, `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`];
+      : isCallBreak
+        ? [
+            `${cleanName} started Solo Call Break vs 3 AI bots.`,
+            `--- Call Break Round #1 dealt (Dealer: ${BOT_NAMES.N}, ♠ Trump) ---`
+          ]
+        : [`${cleanName} started a Solo match vs 3 AI bots.`, `--- Hand #1 dealt (Dealer: ${BOT_NAMES.N}, Vuln: None) ---`];
 
     setLocalLogs(saveRoomLogs('SOLO', initialSoloLogs));
     setIsSolo(true);
     setRoomId('SOLO');
     setRoomData(soloRoom);
     setView('GAME');
-    onToast?.(`Solo ${isHearts ? 'Bray (Hearts)' : 'Bridge'} started (offline vs 3 bots)`);
+    const modeLabel = isHearts ? 'Bray (Hearts)' : isCallBreak ? 'Call Break' : 'Bridge';
+    onToast?.(`Solo ${modeLabel} started (offline vs 3 bots)`);
   }, [cleanupRoomListeners, onToast, playerName, selectedGame]);
 
   const swapSeats = useCallback(async (visualSeatA, visualSeatB) => {

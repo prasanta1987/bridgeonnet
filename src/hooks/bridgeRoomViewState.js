@@ -12,6 +12,7 @@ import {
   SUIT_SYMBOLS,
   visualToCanonical
 } from '../engine/bridgeEngine';
+import { chooseCallBreakBid, chooseCallBreakCard } from '../engine/callBreakEngine';
 import { chooseHeartsBotCard, chooseHeartsPassCards } from '../engine/heartsEngine';
 
 export const STORAGE_NAME_KEY = 'bridgeonnet_player_name';
@@ -29,6 +30,16 @@ export function buildTurnBannerText({
   rawTricksTaken,
   isSpectator
 }) {
+  if (gameType === 'CALLBREAK' && phase === 'PLAYING') {
+    if (rotatedTrick.length === 4) {
+      return 'Trick complete...';
+    }
+    const turnName = rotatedSeats[rotatedTurn]?.name || rotatedTurn;
+    const leadSuit = rotatedTrick[0]?.card?.suit;
+    const prefix = !isSpectator && rotatedTurn === 'S' ? 'Your Turn' : `Turn: ${turnName}`;
+    return leadSuit ? `${prefix} — Follow ${SUIT_SYMBOLS[leadSuit]}` : `${prefix} — Lead card`;
+  }
+
   if (gameType === 'HEARTS' && phase === 'PLAYING') {
     if (rotatedTrick.length === 4) {
       return 'Trick complete...';
@@ -167,21 +178,29 @@ export function buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs 
     roomData.turn === mySeat &&
     isBidLegal({ type: 'REDOUBLE' }, mySeat, auction);
 
-  const gameType = roomData.gameType === 'HEARTS' ? 'HEARTS' : 'BRIDGE';
+  const gameType =
+    roomData.gameType === 'HEARTS'
+      ? 'HEARTS'
+      : roomData.gameType === 'CALLBREAK'
+        ? 'CALLBREAK'
+        : 'BRIDGE';
   const rawHandPoints = roomData.handPoints || {};
   const rawTricksTaken = roomData.tricksTaken || {};
   const rawPassSubs = roomData.passSubmissions || {};
+  const rawCalls = roomData.calls || {};
   const rotatedHandPoints = {};
   const rotatedTricksTaken = {};
-  const rotatedHeartsScores = {};
+  const rotatedSeatScores = {};
   const rotatedPassSubmittedSeats = {};
+  const rotatedCalls = {};
 
   SEATS.forEach((vSeat) => {
     const cSeat = visualToCanonical(vSeat, perspectiveSeat);
     rotatedHandPoints[vSeat] = rawHandPoints[cSeat] || 0;
     rotatedTricksTaken[vSeat] = rawTricksTaken[cSeat] || 0;
-    rotatedHeartsScores[vSeat] = roomData.scores?.[cSeat] || 0;
+    rotatedSeatScores[vSeat] = roomData.scores?.[cSeat] || 0;
     rotatedPassSubmittedSeats[vSeat] = normArr(rawPassSubs[cSeat]).length === 3;
+    rotatedCalls[vSeat] = rawCalls[cSeat] ?? null;
   });
 
   const turnBannerText = buildTurnBannerText({
@@ -197,7 +216,27 @@ export function buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs 
   });
 
   let rotatedSummary = roomData.lastHandSummary || null;
-  if (gameType === 'HEARTS' && rotatedSummary) {
+  if (gameType === 'CALLBREAK' && rotatedSummary) {
+    const rotatedCallSummary = {};
+    const rotatedTrickSummary = {};
+    const rotatedDelta = {};
+    const rotatedCumul = {};
+    SEATS.forEach((vSeat) => {
+      const cSeat = visualToCanonical(vSeat, perspectiveSeat);
+      rotatedCallSummary[vSeat] = rotatedSummary.callsBySeat?.[cSeat] ?? 0;
+      rotatedTrickSummary[vSeat] = rotatedSummary.tricksTakenBySeat?.[cSeat] ?? 0;
+      rotatedDelta[vSeat] = rotatedSummary.deltaBySeat?.[cSeat] ?? 0;
+      rotatedCumul[vSeat] = rotatedSummary.cumulativeBySeat?.[cSeat] ?? 0;
+    });
+    rotatedSummary = {
+      ...rotatedSummary,
+      winnerSeat: rotatedSummary.winnerSeat ? canonicalToVisual(rotatedSummary.winnerSeat, perspectiveSeat) : null,
+      callsBySeat: rotatedCallSummary,
+      tricksTakenBySeat: rotatedTrickSummary,
+      deltaBySeat: rotatedDelta,
+      cumulativeBySeat: rotatedCumul
+    };
+  } else if (gameType === 'HEARTS' && rotatedSummary) {
     const rotatedDelta = {};
     const rotatedCumul = {};
     SEATS.forEach((vSeat) => {
@@ -265,7 +304,9 @@ export function buildRoomViewState({ roomData, roomId, isSolo, myUid, localLogs 
     passSubmitted: Boolean(!isSpectator && normArr(rawPassSubs[mySeat]).length === 3),
     submittedPassCards: !isSpectator ? normArr(rawPassSubs[mySeat]) : [],
     passSubmittedSeats: rotatedPassSubmittedSeats,
-    scores: gameType === 'HEARTS' ? rotatedHeartsScores : rotatedScores,
+    calls: rotatedCalls,
+    roundNumber: roomData.roundNumber || Math.max(1, roomData.handNumber || 1),
+    scores: gameType === 'HEARTS' || gameType === 'CALLBREAK' ? rotatedSeatScores : rotatedScores,
     lastBidIndex: auction.highestIdx,
     lastBidsBySeat: rotatedLastBids,
     bids: rotatedBids,
@@ -282,6 +323,20 @@ export function computeGameHint(room, activeUid) {
   if (!room) return null;
   const mySeat = findMySeat(room.seats, activeUid);
   if (!mySeat) return 'Join a seat to receive hints';
+
+  if (room.gameType === 'CALLBREAK') {
+    if (room.phase === 'BIDDING') {
+      if (room.turn !== mySeat) return 'Wait for your turn to place a call';
+      const suggestedCall = chooseCallBreakBid(room.hands?.[mySeat]);
+      return `Suggested Call: ${suggestedCall}`;
+    }
+    if (room.phase === 'PLAYING') {
+      if (room.turn !== mySeat) return 'Wait for your turn to play';
+      const card = chooseCallBreakCard(room, mySeat);
+      return card ? `Suggested Play: ${card.rank}${SUIT_SYMBOLS[card.suit]}` : null;
+    }
+    return 'Deal cards to start Call Break';
+  }
 
   if (room.gameType === 'HEARTS') {
     if (room.phase === 'PASSING') {

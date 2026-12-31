@@ -391,7 +391,11 @@ export default function App() {
           {view === 'GAME' && isSolo ? (
             <div className="flex items-center gap-1.5 bg-amber-100 text-slate-950 border-2 border-amber-600 rounded-lg px-2 py-1 shadow-md whitespace-nowrap flex-shrink-0">
               <span className="text-[10px] sm:text-xs font-black tracking-wide">
-                {viewState?.gameType === 'HEARTS' ? 'SOLO ♥ BRAY' : 'SOLO · VS BOTS'}
+                {viewState?.gameType === 'HEARTS'
+                  ? 'SOLO ♥ BRAY'
+                  : viewState?.gameType === 'CALLBREAK'
+                    ? 'SOLO ♠ CALL BREAK'
+                    : 'SOLO · VS BOTS'}
               </span>
             </div>
           ) : view === 'GAME' ? (
@@ -403,7 +407,11 @@ export default function App() {
                 className="flex items-center gap-1 bg-amber-100 hover:bg-white text-slate-900 border-2 border-amber-600 rounded-lg px-1.5 sm:px-2 py-1 shadow-md active:scale-95 transition whitespace-nowrap flex-shrink-0"
               >
                 <span className="text-[9px] sm:text-[10px] font-black tracking-tight text-amber-800 hidden sm:inline">
-                  {viewState?.gameType === 'HEARTS' ? 'BRAY' : 'ROOM'}
+                  {viewState?.gameType === 'HEARTS'
+                    ? 'BRAY'
+                    : viewState?.gameType === 'CALLBREAK'
+                      ? 'CALL BREAK'
+                      : 'ROOM'}
                 </span>
                 <span id="header-room-code" className="font-mono text-[11px] sm:text-xs font-black text-slate-950 whitespace-nowrap">
                   {viewState?.roomCode || '------'}

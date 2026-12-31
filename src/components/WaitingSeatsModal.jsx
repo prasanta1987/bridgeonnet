@@ -63,6 +63,10 @@ export default function WaitingSeatsModal({
           <>
             Mode: <span className="text-rose-300 font-bold">Bray (Hearts)</span> · Individual points (lowest wins)
           </>
+        ) : gameType === 'CALLBREAK' ? (
+          <>
+            Mode: <span className="text-sky-300 font-bold">Call Break</span> · ♠ Always Trump · 5 Rounds (highest wins)
+          </>
         ) : (
           <>
             Partners: <span className="text-emerald-300 font-bold">North &amp; South</span> vs{' '}
@@ -72,7 +76,7 @@ export default function WaitingSeatsModal({
       </p>
 
       <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-        {(gameType === 'HEARTS' ? HEARTS_WAITING_CARDS : BRIDGE_WAITING_CARDS).map(({ seat, title, style, labelColor }) => {
+        {(gameType === 'HEARTS' || gameType === 'CALLBREAK' ? HEARTS_WAITING_CARDS : BRIDGE_WAITING_CARDS).map(({ seat, title, style, labelColor }) => {
           const isSelected = selectedSeat === seat;
           const isDragOver = dragOverSeat === seat;
           return (

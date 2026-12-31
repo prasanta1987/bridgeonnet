@@ -26,6 +26,14 @@ import {
   resolveHeartsPass
 } from '../src/engine/heartsEngine.js';
 import {
+  calculateCallBreakHandResult,
+  CALLBREAK_TOTAL_ROUNDS,
+  chooseCallBreakBid,
+  chooseCallBreakCard,
+  determineCallBreakTrickWinner,
+  isCallBreakCardPlayable
+} from '../src/engine/callBreakEngine.js';
+import {
   deriveRoomLogEvents,
   loadRoomLogs,
   LOG_KEY_PREFIX,
@@ -302,4 +310,78 @@ const roomAfterHostLeft = applyPlayerLeaveToRoom(
 assert.equal(roomAfterHostLeft.hostUid, 'u2');
 assert.equal(roomAfterHostLeft.seats.N, null);
 
-console.log('All Bridge Engine + SW + PWA + Local Log checks passed!');
+// Call Break rules, scoring, bot AI, and log transitions
+const cbHand = [
+  { suit: 'H', rank: 'K' },
+  { suit: 'H', rank: '5' },
+  { suit: 'S', rank: '9' },
+  { suit: 'S', rank: '4' },
+  { suit: 'C', rank: 'A' }
+];
+const cbTrickH10 = [{ seat: 'W', card: { suit: 'H', rank: '10' } }];
+// Must beat winning Heart if able
+assert.equal(isCallBreakCardPlayable({ suit: 'H', rank: 'K' }, cbHand, cbTrickH10), true);
+assert.equal(isCallBreakCardPlayable({ suit: 'H', rank: '5' }, cbHand, cbTrickH10), false);
+// If a Spade already trumped Hearts, follower with Hearts just follows suit freely
+const cbTrickTrumped = [
+  { seat: 'W', card: { suit: 'H', rank: '10' } },
+  { seat: 'N', card: { suit: 'S', rank: '2' } }
+];
+assert.equal(isCallBreakCardPlayable({ suit: 'H', rank: '5' }, cbHand, cbTrickTrumped), true);
+
+// Void in Diamond lead: must over-trump 7S with 9S (not 4S, not CA)
+const cbTrickDWith7S = [
+  { seat: 'W', card: { suit: 'D', rank: 'A' } },
+  { seat: 'N', card: { suit: 'S', rank: '7' } }
+];
+assert.equal(isCallBreakCardPlayable({ suit: 'S', rank: '9' }, cbHand, cbTrickDWith7S), true);
+assert.equal(isCallBreakCardPlayable({ suit: 'S', rank: '4' }, cbHand, cbTrickDWith7S), false);
+assert.equal(isCallBreakCardPlayable({ suit: 'C', rank: 'A' }, cbHand, cbTrickDWith7S), false);
+
+// Void in Diamond lead when K♠ already played and we only hold 9♠/4♠: free to play anything
+const cbTrickDWithKS = [
+  { seat: 'W', card: { suit: 'D', rank: 'A' } },
+  { seat: 'N', card: { suit: 'S', rank: 'K' } }
+];
+assert.equal(isCallBreakCardPlayable({ suit: 'C', rank: 'A' }, cbHand, cbTrickDWithKS), true);
+
+assert.equal(
+  determineCallBreakTrickWinner([
+    { seat: 'W', card: { suit: 'D', rank: 'A' } },
+    { seat: 'N', card: { suit: 'S', rank: '2' } },
+    { seat: 'E', card: { suit: 'S', rank: '7' } },
+    { seat: 'S', card: { suit: 'H', rank: 'K' } }
+  ]),
+  'E'
+);
+
+const cbBid = chooseCallBreakBid(cbHand);
+assert.ok(cbBid >= 1 && cbBid <= 8);
+const cbBotPick = chooseCallBreakCard(
+  { hands: { S: cbHand }, currentTrick: cbTrickDWith7S, calls: { S: 3 }, tricksTaken: { S: 1 } },
+  'S'
+);
+assert.deepEqual(cbBotPick, { suit: 'S', rank: '9' });
+
+const cbRound5 = calculateCallBreakHandResult(
+  { N: 3, E: 4, S: 2, W: 3 },
+  { N: 5, E: 3, S: 2, W: 3 },
+  { N: 10, E: 8.1, S: 9.2, W: 6 },
+  CALLBREAK_TOTAL_ROUNDS,
+  seats4
+);
+assert.equal(cbRound5.deltaBySeat.N, 3.2);
+assert.equal(cbRound5.deltaBySeat.E, -4);
+assert.equal(cbRound5.cumulativeBySeat.N, 13.2);
+assert.equal(cbRound5.cumulativeBySeat.E, 4.1);
+assert.equal(cbRound5.matchFinished, true);
+assert.equal(cbRound5.winnerSeat, 'N');
+
+// Call Break log diffing
+const cbWait = { gameType: 'CALLBREAK', phase: 'WAITING', handNumber: 0, seats: seats4 };
+const cbBidState = { gameType: 'CALLBREAK', phase: 'BIDDING', handNumber: 1, roundNumber: 1, dealer: 'N', turn: 'E', calls: {}, seats: seats4 };
+assert.match(deriveRoomLogEvents(cbWait, cbBidState)[0], /Call Break Round #1 dealt/);
+const cbCalled = { ...cbBidState, calls: { E: 3 }, turn: 'S' };
+assert.match(deriveRoomLogEvents(cbBidState, cbCalled)[0], /Vikram calls 3/);
+
+console.log('All Bridge Engine + SW + PWA + Local Log + Call Break checks passed!');

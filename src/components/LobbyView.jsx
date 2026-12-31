@@ -128,6 +128,7 @@ export default function LobbyView({
   onPlaySolo
 }) {
   const isHearts = selectedGame === 'HEARTS';
+  const isCallBreak = selectedGame === 'CALLBREAK';
 
   return (
     <main id="lobby-view" className="flex-1 min-h-0 flex items-center justify-center p-3 z-30 overflow-y-auto">
@@ -136,23 +137,25 @@ export default function LobbyView({
           ♠ ♥ ♦ ♣ Online Card Club
         </div>
         <h2 className="text-2xl font-black text-amber-200 tracking-tight">
-          {isHearts ? 'Bray (Hearts)' : 'Grand Slam Bridge'}
+          {isHearts ? 'Bray (Hearts)' : isCallBreak ? 'Call Break' : 'Grand Slam Bridge'}
         </h2>
         <p className="text-xs text-stone-300 mt-0.5 mb-2.5">
           {isHearts
             ? 'Pass 3 cards, dodge ♥ & Q♠, lowest points wins.'
-            : 'Play with 4 friends across any network with live voice.'}
+            : isCallBreak
+              ? 'Bid 1–8 tricks, ♠ is always trump'
+              : 'Play with 4 friends across any network with live voice.'}
         </p>
 
         {/* Game Mode Selector */}
         {onSelectGame && (
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/45 border border-amber-500/30 mb-3">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/45 border border-amber-500/30 mb-3">
             <button
               id="btn-select-bridge"
               type="button"
               onClick={() => onSelectGame('BRIDGE')}
-              className={`py-1.5 px-1 rounded-lg text-[15px] sm:text-xl leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
-                !isHearts
+              className={`py-1.5 px-1 rounded-lg text-[13px] sm:text-base leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
+                !isHearts && !isCallBreak
                   ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow border border-emerald-200/70'
                   : 'text-stone-300 hover:text-white'
               }`}
@@ -163,13 +166,25 @@ export default function LobbyView({
               id="btn-select-hearts"
               type="button"
               onClick={() => onSelectGame('HEARTS')}
-              className={`py-1.5 px-1 rounded-lg text-[15px] sm:text-xl leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
+              className={`py-1.5 px-1 rounded-lg text-[13px] sm:text-base leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
                 isHearts
                   ? 'bg-gradient-to-b from-rose-500 to-rose-700 text-white shadow border border-rose-200/70'
                   : 'text-stone-300 hover:text-white'
               }`}
             >
-              ♥ Bray (Hearts)
+              ♥ Bray
+            </button>
+            <button
+              id="btn-select-callbreak"
+              type="button"
+              onClick={() => onSelectGame('CALLBREAK')}
+              className={`py-1.5 px-1 rounded-lg text-[13px] sm:text-base leading-tight flex items-center justify-center font-black transition whitespace-nowrap ${
+                isCallBreak
+                  ? 'bg-gradient-to-b from-sky-500 to-blue-700 text-white shadow border border-sky-200/70'
+                  : 'text-stone-300 hover:text-white'
+              }`}
+            >
+              ♠ Call Break
             </button>
           </div>
         )}

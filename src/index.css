@@ -96,6 +96,32 @@ body {
   border-color: rgba(254, 205, 211, 0.35);
 }
 
+/* Call Break Card Back Theme — royal cobalt/sapphire ornamental back */
+#game-view[data-game='CALLBREAK'] .classic-card-back {
+  background: linear-gradient(145deg, #1d4ed8 0%, #1e3a8a 55%, #172554 100%);
+  box-shadow: -2px 2px 6px rgba(0, 0, 0, 0.5), inset 0 0 0 2px #0f172a;
+}
+
+#game-view[data-game='CALLBREAK'] .classic-card-back::before {
+  content: '♠';
+  color: rgba(186, 230, 253, 0.78);
+}
+
+#game-view[data-game='CALLBREAK'] .classic-card-back::after {
+  content: 'CALL BREAK';
+  font-size: 5px;
+  color: rgba(254, 240, 138, 0.8);
+}
+
+#game-view[data-game='CALLBREAK'] .classic-card-back-side {
+  background: linear-gradient(90deg, #1d4ed8 0%, #1e3a8a 55%, #172554 100%);
+  box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.48), inset 0 0 0 1.5px #0f172a;
+}
+
+#game-view[data-game='CALLBREAK'] .classic-card-back-side::after {
+  border-color: rgba(186, 230, 253, 0.35);
+}
+
 /* Sideways Revealed Dummy Card (Warm Off-White Gradient & Crisp Border) */
 .classic-card-side {
   background: linear-gradient(180deg, #fcfbf8 0%, #ebe7df 100%);
